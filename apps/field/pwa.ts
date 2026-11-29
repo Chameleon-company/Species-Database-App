@@ -36,10 +36,11 @@ const manifest = {
 };
 
 /**
- * Matches a path and query whose path has a dot.
- * A route path never has a dot.
+ * Matches a path and query whose path has a dot, except `/index.html`.
+ * A match names a file, and the service worker does not answer it with the page.
+ * No other route path has a dot.
  */
-const filePath = /^[^?]*\./;
+const filePath = /^(?!\/index\.html(?:\?|$))[^?]*\./;
 
 /** Precaches the manifest and the HTML, JS and CSS only. A new service worker waits until the page tells it to activate. */
 export const pwaOptions: Partial<VitePWAOptions> = {
