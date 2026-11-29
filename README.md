@@ -320,6 +320,8 @@ Production and the Android app still use `apps/field-legacy`.
 `render.yaml` does not deploy `apps/field`.
 The `apps/field` build fails when its first load is over 50 KiB gzip.
 The budget is in `apps/field/vite.config.ts`.
+The production build also makes the app installable and registers a service worker.
+`apps/field/PWA.md` describes both.
 
 ## Static Field-User Frontend
 

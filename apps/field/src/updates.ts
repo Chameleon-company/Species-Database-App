@@ -6,16 +6,17 @@ interface Updates {
 }
 
 /**
- * Registers `/sw.js` and calls `prompt` each time a version waits behind the one that controls this
+ * Registers `sw.js` and calls `prompt` each time a version waits behind the one that controls this
  * page. Reloads only after `accept`. When another page activates the waiting version, this page
- * keeps running, and `accept` reloads it at once. Returns the registration.
+ * keeps running, and `accept` reloads it at once. Returns a function that shows the prompt again when
+ * a version still waits, and checks for a newer one.
  */
 export async function startUpdates({
   serviceWorker,
   prompt,
   reload,
-}: Updates): Promise<ServiceWorkerRegistration> {
-  const registration = await serviceWorker.register("/sw.js");
+}: Updates): Promise<() => void> {
+  const registration = await serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
   let accepted = false;
   const accept = () => {
     if (!registration.waiting) return reload();
@@ -33,5 +34,8 @@ export async function startUpdates({
   registration.addEventListener("updatefound", () => watch(registration.installing));
   watch(registration.installing);
   promptWhenInstalled(registration.waiting);
-  return registration;
+  return () => {
+    promptWhenInstalled(registration.waiting);
+    registration.update().catch(() => undefined);
+  };
 }

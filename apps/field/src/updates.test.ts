@@ -10,6 +10,7 @@ class FakeWorker extends EventTarget {
 }
 
 class FakeRegistration extends EventTarget {
+  update = vi.fn(() => Promise.resolve());
   installing: FakeWorker | null = null;
   waiting: FakeWorker | null = null;
   startInstall() {
@@ -47,12 +48,12 @@ const setUp = async (arrange: (container: FakeContainer) => void = () => undefin
   arrange(container);
   const reload = vi.fn();
   const prompts: (() => void)[] = [];
-  await startUpdates({
+  const check = await startUpdates({
     serviceWorker: container as unknown as ServiceWorkerContainer,
     prompt: (accept) => prompts.push(accept),
     reload,
   });
-  return { container, reload, prompts };
+  return { container, reload, prompts, check };
 };
 
 describe("startUpdates", () => {
@@ -93,6 +94,19 @@ describe("startUpdates", () => {
     });
     container.registration.install();
     expect(prompts).toEqual([]);
+  });
+
+  it("prompts again on a later check when the user closed the prompt", async () => {
+    const { container, prompts, check } = await setUp();
+    container.registration.install();
+    check();
+    expect(prompts).toHaveLength(2);
+  });
+
+  it("asks the browser for a newer version on each check", async () => {
+    const { container, check } = await setUp();
+    check();
+    expect(container.registration.update).toHaveBeenCalledTimes(1);
   });
 
   it("does not reload while the user has not accepted", async () => {

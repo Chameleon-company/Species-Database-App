@@ -29,7 +29,9 @@ describe("production build", () => {
   it("precaches the app shell and nothing else", () => {
     const worker = readFileSync(join(outDir, "sw.js"), "utf8");
     const precached = [...worker.matchAll(/url:"([^"]+)"/g)].map(([, url]) => url).sort();
-    const chunks = readdirSync(join(outDir, "assets")).map((name) => `assets/${name}`);
+    const chunks = readdirSync(join(outDir, "assets"))
+      .filter((name) => /\.(js|css)$/.test(name))
+      .map((name) => `assets/${name}`);
     expect(precached).toEqual([...chunks, "index.html", "manifest.webmanifest"].sort());
   });
 

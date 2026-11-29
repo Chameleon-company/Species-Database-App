@@ -9,6 +9,7 @@ Chrome picks the installed name by its own interface language, and has no Tetum 
 A phone in Portuguese or Indonesian shows the Tetum name, and every other phone shows the English name.
 `Fini` is the short name in both languages.
 Chrome supports localised names from version 148, and older versions show the English name.
+The key format is in [Chrome's manifest localization post](https://developer.chrome.com/blog/manifest-localization).
 
 ## Icons
 
@@ -21,7 +22,9 @@ To change the mark, replace all three files at the same sizes.
 
 A new service worker waits until the user taps Update in the prompt.
 The page reloads only after that tap.
+Close hides the prompt until the app next becomes visible or comes online.
 The prompt stays in other open tabs, and those tabs keep working until the user taps Update in them too.
+That works because the app has no lazy chunks.
 
 ## Precache
 

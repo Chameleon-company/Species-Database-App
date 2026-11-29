@@ -9,13 +9,13 @@ if (root) render(<App />, root);
 /** Registers the service worker and checks for a new version when the app comes back or online. */
 async function setUpUpdates(promptRoot: Element) {
   const close = () => render(null, promptRoot);
-  const registration = await startUpdates({
+  const checkForUpdate = await startUpdates({
     serviceWorker: navigator.serviceWorker,
     prompt: (accept) => render(<UpdatePrompt onUpdate={accept} onClose={close} />, promptRoot),
     reload: () => window.location.reload(),
   });
   const check = () => {
-    if (document.visibilityState === "visible") registration.update().catch(() => undefined);
+    if (document.visibilityState === "visible") checkForUpdate();
   };
   document.addEventListener("visibilitychange", check);
   window.addEventListener("online", check);
