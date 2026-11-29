@@ -43,7 +43,7 @@ const setUp = async ({ production = true, readyState = "complete", fail = false 
   });
   const reload = vi.fn();
   const window = Object.assign(new EventTarget(), { location: { reload } });
-  const waiting = { state: "installed", postMessage: vi.fn(), addEventListener: vi.fn() };
+  const waiting = Object.assign(new EventTarget(), { state: "installed", postMessage: vi.fn() });
   const registration = Object.assign(new EventTarget(), {
     waiting,
     installing: null,
@@ -141,6 +141,16 @@ describe("main", () => {
     expect(update).toContain("text-primary");
     expect(close).toContain("opacity-60");
     expect(texts(last())).toContain("en: Loading...");
+  });
+
+  it("takes the prompt out of the pending state when the update fails", async () => {
+    const { last, waiting } = await setUp();
+    buttons(last())[0]?.props.onClick?.();
+    waiting.state = "redundant";
+    waiting.dispatchEvent(new Event("statechange"));
+    expect(buttons(last()).map(({ props }) => props["aria-disabled"])).toEqual([false, false]);
+    expect(texts(last())).toContain("en: Update");
+    expect(buttons(last())[1]?.props.onClick).toBeTypeOf("function");
   });
 
   it.each(["visibilitychange", "online"])("checks for a new version on %s", async (event) => {
