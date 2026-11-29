@@ -22,6 +22,7 @@ async function setUpUpdates(promptRoot: Element, focusTarget: HTMLElement | null
     serviceWorker: navigator.serviceWorker,
     prompt: (accept) => show(false, accept),
     activating: () => show(true, () => undefined),
+    failed: close,
     reload: () => window.location.reload(),
   });
   const check = () => {
