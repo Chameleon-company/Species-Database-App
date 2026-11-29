@@ -201,6 +201,12 @@ describe("parseBundle", () => {
       "columns of the dev table",
     ],
     ["a null row", { ...bundle(), species_en: [null] }, "columns of the dev table"],
+    [
+      "an id as text",
+      { ...bundle(), species_tet: [{ ...species(1), species_id: "1" }] },
+      "whole number",
+    ],
+    ["a null id", { ...bundle(), media: [{ ...photo(1, 1), media_id: null }] }, "whole number"],
     ["media with no species", { ...bundle(), media: [photo(1, 99)] }, "no English species"],
     ["Tetum with no English", { ...bundle(), species_tet: [species(99)] }, "no English species"],
   ])("refuses %s", (_, value, message) => {

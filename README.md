@@ -500,10 +500,9 @@ If a run fails, the dev rows stay as they were.
 Files that the run already copied stay in dev Storage, and the next run skips them.
 It never deletes a file from dev Storage, but it replaces a file at the same path.
 The undo below does not bring that old file back.
-Each save is about 120 KB, and you delete old saves by hand in the dashboard.
+You delete old saves by hand in the dashboard.
 
 The dev project needs the public buckets `species_images`, `media` and `species_videos`.
-On 29 November 2026 the rows use 113 files of 188 MB in total, and the largest is 48 MB.
 The Free plan allows 50 MB for each file, and the run stops on a larger one.
 The first run downloads all of them from production, and later runs download only changed files.
 
@@ -535,11 +534,11 @@ delete from public.species_en;
 insert into public.species_en select r.* from saved, jsonb_populate_recordset(null::public.species_en, rows->'species_en') r;
 insert into public.species_tet select r.* from saved, jsonb_populate_recordset(null::public.species_tet, rows->'species_tet') r;
 insert into public.media select r.* from saved, jsonb_populate_recordset(null::public.media, rows->'media') r;
-select setval('public.species_en_species_id_seq', greatest((select last_value from public.species_en_species_id_seq), (select max(species_id) from public.species_en)));
-select setval('public.species_tet_species_id_seq', greatest((select last_value from public.species_tet_species_id_seq), (select max(species_id) from public.species_tet)));
-select setval('public.media_media_id_seq', greatest((select last_value from public.media_media_id_seq), (select max(media_id) from public.media)));
+select setval(pg_get_serial_sequence('public.species_en', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_en', 'species_id')))) from public.species_en;
+select setval(pg_get_serial_sequence('public.species_tet', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_tet', 'species_id')))) from public.species_tet;
+select setval(pg_get_serial_sequence('public.media', 'media_id'), greatest(max(media_id), pg_sequence_last_value(pg_get_serial_sequence('public.media', 'media_id')))) from public.media;
 insert into public.changelog (version, entity_type, operation)
-  select max(version) + 1, 'media', 'UPDATE' from public.changelog;
+  select coalesce(max(version), 0) + 1, 'media', 'UPDATE' from public.changelog;
 commit;
 ```
 

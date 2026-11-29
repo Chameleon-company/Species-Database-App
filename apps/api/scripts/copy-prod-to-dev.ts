@@ -112,6 +112,10 @@ function checkTable(bundle: Record<string, unknown>, name: keyof Rows) {
     if (!isDeepStrictEqual(Object.keys(row ?? {}).sort(), expected)) {
       throw new Error(`A ${name} row in the bundle does not have the columns of the dev table.`);
     }
+    const ids = Object.entries(row as object).filter(([column]) => column.endsWith("_id"));
+    if (!ids.every(([, id]) => Number.isInteger(id))) {
+      throw new Error(`A ${name} row in the bundle has an id that is not a whole number.`);
+    }
   }
 }
 
@@ -293,9 +297,9 @@ export async function replaceRows(db: Pick<Db, "transaction">, next: Rows, saved
     });
 
     for (const [table, column] of SEQUENCES) {
-      const sequence = sql.identifier(`${table}_${column}_seq`);
+      const sequence = sql`pg_get_serial_sequence(${`public.${table}`}, ${column})::regclass`;
       await tx.execute(
-        sql`select setval(${`public.${table}_${column}_seq`}::regclass, greatest((select last_value from public.${sequence}), (select max(${sql.identifier(column)}) from public.${sql.identifier(table)})))`,
+        sql`select setval(${sequence}, greatest(max(${sql.identifier(column)}), pg_sequence_last_value(${sequence}))) from public.${sql.identifier(table)}`,
       );
     }
   });

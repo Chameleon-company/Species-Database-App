@@ -40,7 +40,7 @@ jobs:
           node-version: "22"
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts --filter api
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter api...
 
       - name: Check the target, then copy production to dev
         env:
