@@ -176,12 +176,6 @@ catalogs:
     oxlint-tsgolint:
       specifier: 7.0.2006
       version: 7.0.2006
-    preact:
-      specifier: ^11.2.0
-      version: 11.2.0
-    preact-render-to-string:
-      specifier: 6.8.3
-      version: 6.8.3
     supabase:
       specifier: 3.1.0
       version: 3.1.0
@@ -323,7 +317,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
       preact:
-        specifier: 'catalog:'
+        specifier: ^11.2.0
         version: 11.2.0(preact-render-to-string@6.8.3)
       wouter-preact:
         specifier: 3.13.0
@@ -332,9 +326,6 @@ importers:
       '@preact/preset-vite':
         specifier: 2.10.6
         version: 2.10.6(@babel/core@7.29.13(supports-color@7.2.0))(preact@11.2.0)(rollup@4.68.9)(supports-color@7.2.0)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15))
-      '@sda/tsx-document':
-        specifier: workspace:*
-        version: link:../../packages/tsx-document
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15))
@@ -342,7 +333,7 @@ importers:
         specifier: 'catalog:'
         version: 24.19.2
       preact-render-to-string:
-        specifier: 'catalog:'
+        specifier: 6.8.3
         version: 6.8.3(preact@11.2.0)
       tailwindcss:
         specifier: ^4.3.5
@@ -377,27 +368,6 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
-
-  packages/tsx-document:
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.19.2
-      preact:
-        specifier: 'catalog:'
-        version: 11.2.0(preact-render-to-string@6.8.3)
-      preact-render-to-string:
-        specifier: 'catalog:'
-        version: 6.8.3(preact@11.2.0)
-      typescript:
-        specifier: 'catalog:'
-        version: 7.0.2
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.0(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15))
 
   packages/ui:
     dependencies:
