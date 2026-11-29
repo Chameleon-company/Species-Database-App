@@ -40,6 +40,8 @@ Close dims.
 Another open tab keeps its prompt.
 That tab also keeps working until the user taps Update in it.
 This works because the app has no lazy chunks.
+When an accepted update fails, the prompt comes back.
+Update then activates the version that waits, or reloads the page to try again.
 
 ## Precache
 
@@ -54,6 +56,7 @@ For this reason, a route param never has a dot.
 ## Browsers
 
 The app needs Chrome or Android WebView 111, because Tailwind CSS v4 needs it.
-The build target in `vite.config.ts` is the same version.
+Safari needs 16.4 and Firefox needs 128.
+The build target in `vite.config.ts` is Chrome 111.
 An older browser shows the page with no styles, or no page.
 SDA-F10 tests the app on the phones of the field teams.

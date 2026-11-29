@@ -178,25 +178,67 @@ describe("startUpdates", () => {
     await expect(start).rejects.toThrow("insecure");
   });
 
-  it("shows the prompt again when the accepted version turns redundant", async () => {
-    const { container, prompts, reload } = await setUp();
-    const worker = container.registration.install();
-    prompts[0]?.();
-    worker.state = "redundant";
-    worker.dispatchEvent(new Event("statechange"));
-    expect(prompts).toHaveLength(2);
-    expect(reload).not.toHaveBeenCalled();
+  describe("when a version turns redundant", () => {
+    const fail = (container: FakeContainer, worker: FakeWorker, next: FakeWorker | null = null) => {
+      container.registration.waiting = next;
+      worker.state = "redundant";
+      worker.dispatchEvent(new Event("statechange"));
+    };
+    const accepted = async (next?: FakeWorker) => {
+      const run = await setUp();
+      const worker = run.container.registration.install();
+      run.prompts[0]?.();
+      fail(run.container, worker, next);
+      return run;
+    };
+
+    it("shows the prompt again, and Update reloads to retry", async () => {
+      const { prompts, reload } = await accepted();
+      expect(prompts).toHaveLength(2);
+      expect(reload).not.toHaveBeenCalled();
+      prompts[1]?.();
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it("activates the version that waits now", async () => {
+      const next = new FakeWorker();
+      next.state = "installed";
+      const { prompts } = await accepted(next);
+      prompts[1]?.();
+      expect(next.posted).toEqual([{ type: "SKIP_WAITING" }]);
+    });
+
+    it("does not reload when another page activates a version later", async () => {
+      const { container, reload } = await accepted();
+      container.activate();
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it("stays silent when the user did not accept that version", async () => {
+      const { container, prompts } = await setUp();
+      fail(container, container.registration.install());
+      expect(prompts).toHaveLength(1);
+    });
   });
 
-  it.each(["activating", "activated", "redundant"])(
-    "reloads when the waiting version is already %s",
-    async (state) => {
-      const { container, prompts, reload } = await setUp();
-      const worker = container.registration.install();
-      worker.state = state;
-      prompts[0]?.();
-      expect(reload).toHaveBeenCalledTimes(1);
-      expect(worker.posted).toEqual([]);
-    },
-  );
+  it("watches a version that waits before the page opens", async () => {
+    const waiting = new FakeWorker();
+    waiting.state = "installed";
+    const { prompts } = await setUp(({ registration }) => {
+      registration.waiting = waiting;
+    });
+    prompts[0]?.();
+    waiting.state = "redundant";
+    waiting.dispatchEvent(new Event("statechange"));
+    expect(prompts).toHaveLength(2);
+  });
+
+  it("posts nothing to a waiting version that is not installed", async () => {
+    const { container, prompts, reload } = await setUp();
+    const worker = container.registration.install();
+    worker.state = "redundant";
+    prompts[0]?.();
+    expect(worker.posted).toEqual([]);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 });
