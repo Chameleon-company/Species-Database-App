@@ -10,7 +10,8 @@ const open = async (path: string, signedIn = true) => {
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   await opened.load();
-  return opened.history.location.href;
+  const failed = opened.state.matches.some(({ status }) => status === "error");
+  return failed ? "error page" : opened.history.location.href;
 };
 
 beforeEach(() => {
