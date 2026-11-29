@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { normalizePath, runnerImport, type Plugin } from "vite";
 
 const src = resolve(import.meta.dirname, "..");
@@ -9,11 +9,13 @@ const inputs = ["styles.ts", "tokens.ts"].map((file) =>
 
 /**
  * Serves `virtual:styles.css`, the output of `styles.ts`. Tailwind scans the shared components,
- * the shared hooks and `sources`. A change to `styles.ts` or `tokens.ts` reloads the dev page.
+ * the shared hooks and `sources`, which are absolute paths. Tailwind reads `@source` as a glob, so
+ * the stylesheet holds paths relative to this folder. A change to `styles.ts` or `tokens.ts`
+ * reloads the dev page.
  */
 export function uiStyles(sources: string[]): Plugin {
   const scanned = [resolve(src, "components"), resolve(src, "hooks"), ...sources].map((source) =>
-    normalizePath(source),
+    normalizePath(relative(import.meta.dirname, source)),
   );
   return {
     name: "ui-styles",
