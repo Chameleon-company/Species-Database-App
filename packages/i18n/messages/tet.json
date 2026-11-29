@@ -251,5 +251,8 @@
   "appName": "Fini Baze-dadus Espésie sira",
   "appShortName": "Fini",
   "updateReady": "Versaun foun prontu ona.",
-  "update": "Atualiza"
+  "update": "Atualiza",
+  "leaveWithoutSaving": "Sai la rai?",
+  "changesNotSaved": "Ita-nia mudansa sira seidauk rai.",
+  "leave": "Sai"
 }

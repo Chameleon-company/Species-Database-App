@@ -251,5 +251,8 @@
   "appName": "Fini Species Database",
   "appShortName": "Fini",
   "updateReady": "A new version is ready.",
-  "update": "Update"
+  "update": "Update",
+  "leaveWithoutSaving": "Leave without saving?",
+  "changesNotSaved": "Your changes are not saved.",
+  "leave": "Leave"
 }

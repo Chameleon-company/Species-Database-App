@@ -9,6 +9,7 @@ import type { MessageKey } from "@sda/i18n/translate";
 import type { Media, MediaType } from "@sda/shared/media";
 import { ApiError } from "../../shared/api/apiClient";
 import { useAppForm } from "../../shared/form/useAppForm";
+import UnsavedPrompt from "../../shared/form/UnsavedPrompt";
 import FileDropzone from "../../shared/ui/FileDropzone";
 import { useLanguage } from "../../useLanguage";
 import { useUpdateMedia, useUploadMedia } from "./api";
@@ -143,6 +144,7 @@ function MediaForm({ media, onClose }: { media: Media | null; onClose: () => voi
       noValidate
       className="flex flex-col gap-4"
     >
+      <UnsavedPrompt isDirty={() => !form.state.isDefaultValue} />
       <DialogHeader>
         <DialogTitle>{editing ? t("edit") : t("addMedia")}</DialogTitle>
       </DialogHeader>

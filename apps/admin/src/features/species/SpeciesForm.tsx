@@ -6,6 +6,7 @@ import { Field, FieldLabel } from "@sda/ui/components/field";
 import { Input } from "@sda/ui/components/input";
 import type { SpeciesTextField } from "@sda/shared/species";
 import { useAppForm } from "../../shared/form/useAppForm";
+import UnsavedPrompt from "../../shared/form/UnsavedPrompt";
 import { firstError, required, withinLength } from "../../shared/form/validators";
 import { useLanguage } from "../../useLanguage";
 import { useTranslateToTetum } from "./api";
@@ -125,6 +126,7 @@ export default function SpeciesForm({ mode, initialValues, onSubmit, onDelete, d
       noValidate
       className="flex flex-col gap-6"
     >
+      <UnsavedPrompt isDirty={() => !form.state.isDefaultValue} />
       <Section title={t("englishEntry")}>
         {renderFields("en")}
         <div className="mt-6 flex flex-wrap justify-center gap-4">
