@@ -13,7 +13,8 @@ Chrome supports localised names from version 148, and older versions show the En
 ## Icons
 
 `public/icons` holds the FINI mark from `apps/field-legacy/Assets/Images/Camouflage18/image.png` on its own background, `#e2ecdd`.
-The mark is 64% of the width in the `any` icons and 62% in the `maskable` icon, which keeps it inside the 80% safe circle.
+The mark is 64% of the width in the `any` icons.
+It is 62% of the width in the `maskable` icon, inside the 80% safe circle.
 To change the mark, replace all three files at the same sizes.
 
 ## Updates
