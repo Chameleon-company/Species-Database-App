@@ -89,7 +89,7 @@ The script regenerates `packages/ui/src/lib/cn-tables.ts`.
 
 Each page is its own JavaScript chunk.
 To add a page, add a file to `src/routes`.
-`src/routes/$.tsx` takes every path with no page and opens the home page.
+`src/routes/$.tsx` takes every path with no page and opens the home page, as the old admin did.
 The file name sets the path, and the files in `src/routes/_admin` need a session.
 The dev server and the build write `src/routeTree.gen.ts` from these files.
 Commit that file and never edit it by hand.
@@ -101,10 +101,14 @@ Only `AdminLayout` provides TanStack Query.
 `document.tsx` shows a skeleton before React starts.
 It must run no hook, because the build renders it without the language provider.
 `public/session.js` runs before the first paint and hides the skeleton when no session exists.
-It is a file and not an inline script, so a Content-Security-Policy with `script-src 'self'` allows it.
-`nginx.conf` and `render.yaml` send `no-cache` for it, because its name has no hash.
+It is a file and not an inline script.
+A Content-Security-Policy with `script-src 'self' https://accounts.google.com` allows every script of the page.
+The hosts send no such policy today.
+Its name has no hash, and `nginx.conf` and `render.yaml` send `no-cache` for it.
+The browser then checks it again on each page load, at the cost of one small request.
 A chunk that fails to load reloads the page once, because a new deploy replaces the chunks.
-`lazyRouteComponent` of TanStack Router does that reload, and `src/router.test.ts` checks it.
+`lazyRouteComponent` of TanStack Router does that reload.
+`src/router.test.ts` checks that function, and that the router plugin splits every admin page.
 If the load fails again, the page shows a retry.
 The retry reloads the page.
 
