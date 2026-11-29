@@ -16,7 +16,7 @@
   },
   "scripts": {
     "gen:cn": "cn build --full --no-css --config cn.config.mjs --out src/lib/cn-tables.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json",
     "build": "pnpm run typecheck"
   },
   "dependencies": {
