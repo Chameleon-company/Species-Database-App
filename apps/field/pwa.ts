@@ -36,7 +36,8 @@ const manifest = {
 };
 
 /**
- * Matches a path and query whose path has a dot. A route path never has one, so it names a file.
+ * Matches a path and query whose path has a dot.
+ * A route path never has a dot.
  */
 const filePath = /^[^?]*\./;
 

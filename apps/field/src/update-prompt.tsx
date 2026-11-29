@@ -1,5 +1,5 @@
 import { Bilingual } from "./bilingual.tsx";
-import { button, pendingButton, primaryButton, prompt, promptActions, text } from "./styles.ts";
+import { button, dimmedButton, primaryButton, prompt, promptActions, text } from "./styles.ts";
 
 export interface UpdatePromptProps {
   pending: boolean;
@@ -7,8 +7,10 @@ export interface UpdatePromptProps {
   onClose: () => void;
 }
 
-/** While `pending`, both buttons keep focus and are `aria-disabled`, and a tap does nothing. The Update
- * button loses its fill and keeps full contrast for its label. */
+/**
+ * While `pending`, both buttons keep focus, are `aria-disabled` and ignore a tap.
+ * Update loses its fill, and its label keeps full contrast.
+ */
 export function UpdatePrompt({ pending, onUpdate, onClose }: UpdatePromptProps) {
   return (
     <div style={prompt}>
@@ -26,7 +28,7 @@ export function UpdatePrompt({ pending, onUpdate, onClose }: UpdatePromptProps) 
         </button>
         <button
           type="button"
-          style={pending ? pendingButton : button}
+          style={pending ? dimmedButton : button}
           aria-disabled={pending}
           onClick={pending ? undefined : onClose}
         >
