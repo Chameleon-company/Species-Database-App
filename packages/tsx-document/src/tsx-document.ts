@@ -47,7 +47,8 @@ export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin 
       });
       return () => {
         server.middlewares.use(async (req, res, next) => {
-          const isPage = req.url?.split("?")[0] === "/index.html";
+          const isRead = req.method === "GET" || req.method === "HEAD";
+          const isPage = isRead && req.url?.split("?")[0] === "/index.html";
           if (!isPage || req.headers["sec-fetch-dest"] === "script") return next();
           try {
             const page = await server.transformIndexHtml(
