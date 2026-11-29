@@ -75,6 +75,9 @@ services:
       - path: /index.html
         name: Cache-Control
         value: no-cache
+      - path: /session.js
+        name: Cache-Control
+        value: no-cache
     routes:
       - type: rewrite
         source: /*
