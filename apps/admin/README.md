@@ -36,16 +36,18 @@ General users and field users have no access to it.
 
 ```text
 src/
-├── main.tsx                 entry: providers, router, toaster
+├── main.tsx                 entry: language, router, page preload
 ├── index.css                font and the shared @sda/ui theme
 ├── app/
-│   ├── App.tsx              routes
+│   ├── App.tsx              routes, each page loaded with lazy()
+│   ├── pages.ts             path and import of each page, and the preload
+│   ├── PageBoundary.tsx     error boundary with a retry for a failed chunk
 │   ├── queryClient.ts       TanStack Query defaults
 │   └── layout/              auth guards, sidebar, top bar, logout
 ├── shared/
 │   ├── api/                 adminFetch, session, requestJson and ApiError
 │   ├── form/                useAppForm and the shadcn-bound text field
-│   └── ui/                  Page, SearchField, ConfirmDialog, LoadError,
+│   └── ui/                  Page, PageSkeleton, SearchField, ConfirmDialog, LoadError,
 │                            FileDropzone, LanguageSwitch, table texts
 ├── features/
 │   ├── home/                dashboard with the species table
@@ -55,7 +57,6 @@ src/
 │   ├── analytics/           usage counters and per-user activity
 │   ├── audit/               spreadsheet audit report
 │   └── auth/                login page and Google Identity
-├── translations.ts          { key: { en, tet } } view of the @sda/i18n catalogs
 ├── LanguageContext.tsx      language provider
 └── useLanguage.ts           language hook that gives lang, setLang and t
 ```
@@ -72,6 +73,8 @@ The CLI writes the component into `packages/ui/src/components`.
 After that, change its `import { cn } from "cn"` line to `import { cn } from "#lib/utils"`.
 Then run `pnpm format` from the repository root, so Oxfmt formats the new file.
 The `cn` in `#lib/utils` knows the theme's custom font sizes.
+`packages/ui/cn.config.mjs` lists them.
+After a change there, run `pnpm --filter @sda/ui gen:cn`, which regenerates `packages/ui/src/lib/cn-tables.ts`.
 
 ## Local environment
 

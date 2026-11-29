@@ -7,9 +7,23 @@
     <title>Species Database Project</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root" class="peer"></div>
+    <div id="page-skeleton" class="peer-not-empty:hidden">
+      <div class="px-4 py-7 sm:px-9">
+        <div class="mb-2 h-1 w-9 rounded-full bg-linear-to-r from-primary to-brand-accent"></div>
+        <div class="mb-6 h-8 w-48 animate-pulse rounded-md bg-brand-chip"></div>
+        <div class="overflow-hidden rounded-2xl border bg-card shadow-card">
+          <div class="h-12 animate-pulse bg-muted"></div>
+          <div class="flex items-center gap-6 border-t border-brand-line px-3 py-4.5"><div class="h-4 w-8 animate-pulse rounded-md bg-accent"></div><div class="h-4 flex-1 animate-pulse rounded-md bg-accent"></div><div class="h-4 flex-1 animate-pulse rounded-md bg-accent max-sm:hidden"></div><div class="h-4 w-24 animate-pulse rounded-md bg-accent"></div></div>
+          <div class="flex items-center gap-6 border-t border-brand-line px-3 py-4.5"><div class="h-4 w-8 animate-pulse rounded-md bg-accent"></div><div class="h-4 flex-1 animate-pulse rounded-md bg-accent"></div><div class="h-4 flex-1 animate-pulse rounded-md bg-accent max-sm:hidden"></div><div class="h-4 w-24 animate-pulse rounded-md bg-accent"></div></div>
+          <div class="flex items-center gap-6 border-t border-brand-line px-3 py-4.5"><div class="h-4 w-8 animate-pulse rounded-md bg-accent"></div><div class="h-4 flex-1 animate-pulse rounded-md bg-accent"></div><div class="h-4 flex-1 animate-pulse rounded-md bg-accent max-sm:hidden"></div><div class="h-4 w-24 animate-pulse rounded-md bg-accent"></div></div>
+          <div class="flex items-center gap-6 border-t border-brand-line px-3 py-4.5"><div class="h-4 w-8 animate-pulse rounded-md bg-accent"></div><div class="h-4 flex-1 animate-pulse rounded-md bg-accent"></div><div class="h-4 flex-1 animate-pulse rounded-md bg-accent max-sm:hidden"></div><div class="h-4 w-24 animate-pulse rounded-md bg-accent"></div></div>
+          <div class="flex items-center gap-6 border-t border-brand-line px-3 py-4.5"><div class="h-4 w-8 animate-pulse rounded-md bg-accent"></div><div class="h-4 flex-1 animate-pulse rounded-md bg-accent"></div><div class="h-4 flex-1 animate-pulse rounded-md bg-accent max-sm:hidden"></div><div class="h-4 w-24 animate-pulse rounded-md bg-accent"></div></div>
+        </div>
+      </div>
+    </div>
+    <script>if (!localStorage.getItem("admin_token")) document.getElementById("page-skeleton").hidden = true;</script>
     <script type="module" src="/src/main.tsx"></script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
-
   </body>
 </html>
