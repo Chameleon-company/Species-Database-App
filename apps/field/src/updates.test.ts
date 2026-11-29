@@ -1,0 +1,122 @@
+import { describe, expect, it, vi } from "vitest";
+import { startUpdates } from "./updates.ts";
+
+class FakeWorker extends EventTarget {
+  posted: unknown[] = [];
+  state = "installing";
+  postMessage(message: unknown) {
+    this.posted.push(message);
+  }
+}
+
+class FakeRegistration extends EventTarget {
+  installing: FakeWorker | null = null;
+  waiting: FakeWorker | null = null;
+  startInstall() {
+    const worker = new FakeWorker();
+    this.installing = worker;
+    this.dispatchEvent(new Event("updatefound"));
+    return worker;
+  }
+  finishInstall(worker: FakeWorker) {
+    this.installing = null;
+    this.waiting = worker;
+    worker.state = "installed";
+    worker.dispatchEvent(new Event("statechange"));
+  }
+  install() {
+    const worker = this.startInstall();
+    this.finishInstall(worker);
+    return worker;
+  }
+}
+
+class FakeContainer extends EventTarget {
+  registration = new FakeRegistration();
+  controller: object | null = {};
+  register = () => Promise.resolve(this.registration);
+  /** Another page, or `accept`, activates the waiting version. */
+  activate() {
+    this.registration.waiting = null;
+    this.dispatchEvent(new Event("controllerchange"));
+  }
+}
+
+const setUp = async (arrange: (container: FakeContainer) => void = () => undefined) => {
+  const container = new FakeContainer();
+  arrange(container);
+  const reload = vi.fn();
+  const prompts: (() => void)[] = [];
+  await startUpdates({
+    serviceWorker: container as unknown as ServiceWorkerContainer,
+    prompt: (accept) => prompts.push(accept),
+    reload,
+  });
+  return { container, reload, prompts };
+};
+
+describe("startUpdates", () => {
+  it("prompts when a new version installs behind the controlling one", async () => {
+    const { container, prompts } = await setUp();
+    container.registration.install();
+    expect(prompts).toHaveLength(1);
+  });
+
+  it("prompts for a version that waited before the page opened", async () => {
+    const { prompts } = await setUp(({ registration }) => {
+      registration.install();
+    });
+    expect(prompts).toHaveLength(1);
+  });
+
+  it("prompts for a version that was installing when the page opened", async () => {
+    const { container, prompts } = await setUp(({ registration }) => {
+      registration.startInstall();
+    });
+    const { registration } = container;
+    if (registration.installing) registration.finishInstall(registration.installing);
+    expect(prompts).toHaveLength(1);
+  });
+
+  it("does not prompt again when a closed prompt's version activates", async () => {
+    const { container, prompts } = await setUp();
+    const worker = container.registration.install();
+    container.activate();
+    worker.state = "activating";
+    worker.dispatchEvent(new Event("statechange"));
+    expect(prompts).toHaveLength(1);
+  });
+
+  it("does not prompt on the first install", async () => {
+    const { container, prompts } = await setUp((container) => {
+      container.controller = null;
+    });
+    container.registration.install();
+    expect(prompts).toEqual([]);
+  });
+
+  it("does not reload while the user has not accepted", async () => {
+    const { container, reload } = await setUp();
+    container.registration.install();
+    container.activate();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("asks the waiting version to activate, then reloads once it controls the page", async () => {
+    const { container, reload, prompts } = await setUp();
+    const worker = container.registration.install();
+    prompts[0]?.();
+    expect(worker.posted).toEqual([{ type: "SKIP_WAITING" }]);
+    expect(reload).not.toHaveBeenCalled();
+    container.activate();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads at once when another page already activated the version", async () => {
+    const { container, reload, prompts } = await setUp();
+    container.registration.install();
+    container.activate();
+    prompts[0]?.();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
