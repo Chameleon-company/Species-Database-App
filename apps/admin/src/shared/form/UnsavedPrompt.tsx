@@ -18,7 +18,10 @@ export default function UnsavedPrompt({ isDirty }: { isDirty: () => boolean }) {
       open={leave !== null}
       title={t("leaveWithoutSaving")}
       confirmLabel={t("leave")}
-      onConfirm={() => leave?.()}
+      onConfirm={() => {
+        setLeave(null);
+        leave?.();
+      }}
       onClose={() => setLeave(null)}
     >
       {t("changesNotSaved")}

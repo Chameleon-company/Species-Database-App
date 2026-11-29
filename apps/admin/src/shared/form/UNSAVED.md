@@ -1,5 +1,9 @@
 # The unsaved prompt
 
+The prompt covers the navigations of the browser and of the router: Back, Forward, a link and a reload.
+The species, media and user forms use it.
+Escape, a click outside and Cancel close the media and user dialogs with no question, because the user closes the dialog on purpose.
+
 `blockUnsaved` calls `history.block`, and `UnsavedPrompt` does not use `useBlocker` from TanStack Router.
 
 On a browser Back or Forward, the browser changes the address before the router hears of it.

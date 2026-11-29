@@ -20,6 +20,7 @@ const fakeWindow = () => {
       return { pathname: entries[index]!.href, search: "", hash: "" };
     },
     history: {
+      entries,
       get state() {
         return entries[index]!.state;
       },
@@ -78,6 +79,44 @@ describe("blockUnsaved", () => {
     ask.mock.calls[0]![0]();
     await settle();
     expect(path()).toBe("/media");
+  });
+
+  it("asks before a replace, and repeats it as a replace on demand", async () => {
+    const { page, history, ask, path } = await openForm();
+    const entries = page.history.length;
+    history.replace("/media");
+    await settle();
+    expect(path()).toBe("/species/new");
+    ask.mock.calls[0]![0]();
+    await settle();
+    expect(path()).toBe("/media");
+    expect(page.history.length).toBe(entries);
+  });
+
+  it("asks again when the user stays and leaves later", async () => {
+    const { page, ask, path } = await openForm();
+    page.history.back();
+    await settle();
+    page.history.back();
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(path()).toBe("/species/new");
+  });
+
+  it("lets a change of the search on the same path pass", async () => {
+    const { history, ask } = await openForm();
+    history.push("/species/new?q=1");
+    await settle();
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("lets a Back to an entry that the router did not write pass", async () => {
+    const { page, ask, path } = await openForm();
+    page.history.entries[0] = { href: "/species", state: { other: 1 } };
+    page.history.back();
+    await settle();
+    expect(ask).not.toHaveBeenCalled();
+    expect(path()).toBe("/species");
   });
 
   it("lets the redirect to the sign-in page pass", async () => {
