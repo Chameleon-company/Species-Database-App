@@ -137,6 +137,7 @@ describe("production build", () => {
     const page = readFileSync(join(outDir, "index.html"), "utf8");
     expect(page).toContain('<link rel="manifest" href="/manifest.webmanifest">');
     expect(page).toMatch(/<div id="app"[^>]* tabindex="-1"/);
+    expect(page).toMatch(/<div id="app"[^>]* style="[^"]*outline:\s*none/);
     expect(page).toMatch(/<div id="update"[^>]* role="status"/);
     expect(page).toMatch(/<div id="update"[^>]* aria-atomic="false"/);
     expect(page).toContain(`<meta name="theme-color" content="${manifest.theme_color}"/>`);
@@ -153,11 +154,20 @@ describe("production build", () => {
   it("answers page paths from the precache and leaves every file path to the network", async () => {
     const { answer } = await runWorker();
     const page = readFileSync(join(outDir, "index.html"), "utf8");
-    const pages = ["/", "/index.html", "/species/9", "/species/9?q=a.b", "/a/b/c/"];
+    const pages = [
+      "/",
+      "/index.html",
+      "/index.html?ref=a",
+      "/species/9",
+      "/species/9?q=a.b",
+      "/a/b/c/",
+    ];
     const files = [
       "/icons/icon-192.png",
       "/photo.jpg?w=100",
       "/robots.txt",
+      "/index.html.map",
+      "/a/index.html",
       "/.well-known/assetlinks",
       "/assets/missing.js",
     ];

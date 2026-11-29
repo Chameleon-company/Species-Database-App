@@ -180,6 +180,7 @@ describe("dev server", () => {
       );
       await vi.waitFor(() => expect(sent).toHaveBeenCalledWith({ type: "full-reload" }), 5_000);
       expect((await get("/")).status).toBe(200);
+      await new Promise((resolve) => setTimeout(resolve, 300));
       sent.mockClear();
       server.watcher.emit("change", join(root, "src/counter.tsx"));
       expect(sent).not.toHaveBeenCalledWith({ type: "full-reload" });
