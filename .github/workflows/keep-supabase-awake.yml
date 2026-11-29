@@ -1,0 +1,79 @@
+# SDA-S05: stop the production Supabase project from pausing.
+#
+# Why: Supabase pauses a Free plan project after 7 days of low activity, and
+# that has taken the app down before. xPand declined to fund Supabase Pro, so
+# this job reads the database through the live API once a day.
+#
+# Why /health: it reads one species_en row. /api/health is not a safe choice,
+# because SDA-S04 changes it to answer without touching the database.
+#
+# Why several reads per run: Supabase says that typically "a few user requests
+# to the database each day" are enough. It does not promise that one is.
+# https://supabase.com/docs/guides/platform/free-project-pausing
+#
+# Limits to know about:
+# - GitHub disables scheduled workflows in a public repository after 60 days
+#   with no repository activity. Check this before a long break. To turn it
+#   back on: Actions tab, Keep Supabase Awake, Enable workflow.
+# - GitHub sends failure notices for a scheduled run to one user: the one who
+#   created the schedule, last changed the cron line or last re-enabled it.
+# - A scheduled run only starts once this file is on the default branch.
+
+name: Keep Supabase Awake
+
+on:
+  schedule:
+    # Daily at 21:17 UTC (8:17 am in Sydney during daylight saving). It avoids
+    # the start of the hour, when GitHub is most likely to delay or drop runs.
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+
+# The job only calls a public URL, so its GitHub token needs no permissions.
+permissions: {}
+
+jobs:
+  ping-database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # SDA-B07: change this when traffic moves to the Hono API. Its /health
+      # route returns the same status field.
+      HEALTH_URL: https://species-database-api.onrender.com/health
+      REQUIRED_SUCCESSES: "5"
+      # The spare attempts let a short network fault or slow restart pass.
+      MAX_ATTEMPTS: "8"
+      PAUSE_SECONDS: "30"
+
+    steps:
+      - name: Check the API can read the database
+        run: |
+          body_file="$(mktemp)"
+          successes=0
+
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            # Empty the file so an earlier response is never counted twice.
+            : > "$body_file"
+            # curl prints 000 when there is no HTTP response, such as a timeout.
+            code="$(curl --silent --show-error --max-time 30 \
+              --output "$body_file" --write-out '%{http_code}' "$HEALTH_URL")" || true
+
+            # The opening quote stops "unhealthy" from matching "healthy".
+            if [ "$code" = "200" ] && grep -Eq '"status"[[:space:]]*:[[:space:]]*"healthy"' "$body_file"; then
+              successes=$((successes + 1))
+              echo "Attempt $attempt: healthy ($successes of $REQUIRED_SUCCESSES)"
+            else
+              echo "Attempt $attempt: failed with HTTP $code: $(head -c 300 "$body_file")"
+            fi
+
+            if [ "$successes" -ge "$REQUIRED_SUCCESSES" ]; then
+              echo "The API read the database $successes times."
+              exit 0
+            fi
+
+            if [ "$attempt" -lt "$MAX_ATTEMPTS" ]; then
+              sleep "$PAUSE_SECONDS"
+            fi
+          done
+
+          echo "::error title=Database check failed::Only $successes of $REQUIRED_SUCCESSES checks passed. Check the Render API service, then whether the Supabase project is paused."
+          exit 1
