@@ -1,5 +1,6 @@
 import { Bilingual } from "./bilingual.tsx";
-import { button, dimmedButton, primaryButton, prompt, promptActions, text } from "./styles.ts";
+
+const button = "min-h-12 rounded-lg border border-primary p-2 leading-tight";
 
 export interface UpdatePromptProps {
   pending: boolean;
@@ -13,14 +14,14 @@ export interface UpdatePromptProps {
  */
 export function UpdatePrompt({ pending, onUpdate, onClose }: UpdatePromptProps) {
   return (
-    <div style={prompt}>
-      <p style={text}>
+    <div class="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-10 mx-auto max-w-lg rounded-xl border border-border bg-white p-4 shadow-prompt">
+      <p>
         <Bilingual message="updateReady" />
       </p>
-      <div style={promptActions}>
+      <div class="mt-3 grid grid-cols-2 gap-2">
         <button
           type="button"
-          style={pending ? button : primaryButton}
+          class={`${button} ${pending ? "text-primary" : "bg-primary text-white"}`}
           aria-disabled={pending}
           onClick={pending ? undefined : onUpdate}
         >
@@ -28,7 +29,7 @@ export function UpdatePrompt({ pending, onUpdate, onClose }: UpdatePromptProps) 
         </button>
         <button
           type="button"
-          style={pending ? dimmedButton : button}
+          class={`${button} text-primary ${pending ? "opacity-60" : ""}`}
           aria-disabled={pending}
           onClick={pending ? undefined : onClose}
         >

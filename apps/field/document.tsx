@@ -1,6 +1,5 @@
 import { translate } from "@sda/i18n/translate";
 import { themeColor } from "./pwa.ts";
-import { focusTarget, page } from "./src/styles.ts";
 
 export default () => (
   <html lang="en">
@@ -12,8 +11,8 @@ export default () => (
       <link rel="apple-touch-icon" href="/icons/icon-192.png" />
       <title>{translate("en", "appName")}</title>
     </head>
-    <body style={page}>
-      <div id="app" tabIndex={-1} style={focusTarget} />
+    <body class="bg-background p-4 text-foreground">
+      <div id="app" tabIndex={-1} class="outline-none" />
       <div id="update" role="status" aria-atomic={false} />
       <script type="module" src="/src/main.tsx" />
     </body>

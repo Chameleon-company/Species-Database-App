@@ -2,6 +2,7 @@ import { render } from "preact";
 import { App } from "./app.tsx";
 import { UpdatePrompt } from "./update-prompt.tsx";
 import { startUpdates } from "./updates.ts";
+import "./index.css";
 
 const root = document.getElementById("app");
 if (root) render(<App />, root);
