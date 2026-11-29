@@ -34,25 +34,18 @@ export function mountGoogleButton(container: HTMLElement, onCredential: (idToken
 
 const warnNotLoaded = () => console.warn("Google Identity not loaded");
 
-const SCRIPT_URL = "https://accounts.google.com/gsi/client";
-
-function googleScript(): HTMLScriptElement {
-  const existing = document.querySelector<HTMLScriptElement>(`script[src="${SCRIPT_URL}"]`);
-  if (existing) return existing;
-  const script = document.createElement("script");
-  script.src = SCRIPT_URL;
-  script.async = true;
-  return document.head.appendChild(script);
-}
-
 /**
- * Mounts the Google button now, or once the GSI script loads. Adds that script to the page on the
- * first call. Warns in the console when it fails to load. Returns a cleanup that drops the pending
- * listeners.
+ * Mounts the Google button now, or once the async GSI script loads. Warns in
+ * the console when the script tag is missing or fails to load. Returns a
+ * cleanup that drops the pending listeners.
  */
 export function mountGoogleButtonWhenReady(container: HTMLElement, onCredential: (idToken: string) => void): () => void {
   if (mountGoogleButton(container, onCredential)) return () => undefined;
-  const script = googleScript();
+  const script = document.querySelector<HTMLScriptElement>('script[src*="accounts.google.com/gsi/client"]');
+  if (!script) {
+    warnNotLoaded();
+    return () => undefined;
+  }
   const onLoad = () => {
     if (!mountGoogleButton(container, onCredential)) warnNotLoaded();
   };

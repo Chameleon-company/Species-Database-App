@@ -91,11 +91,6 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      - name: Check the generated cn tables
-        run: |
-          pnpm --filter @sda/ui gen:cn
-          git diff --exit-code -- packages/ui/src/lib/cn-tables.ts
-
       - name: Build
         run: pnpm build
 

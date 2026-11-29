@@ -17,8 +17,7 @@
     "apps/field-legacy",
     "apps/android/android",
     "tests",
-    "packages/shared/src/database.ts",
-    "packages/ui/src/lib/cn-tables.ts"
+    "packages/shared/src/database.ts"
   ],
   "rules": {
     "constructor-super": "error",

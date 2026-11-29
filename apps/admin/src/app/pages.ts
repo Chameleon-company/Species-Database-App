@@ -9,11 +9,9 @@ export const loadAdminLayout: LoadPage = () => import("./layout/AdminLayout");
 
 type PageRoute = { path: string; load: LoadPage };
 
-const HOME: PageRoute = { path: "/", load: () => import("../features/home/HomePage") };
-
 /** Pages inside `AdminLayout`. The router ranks the paths, so their order does not matter. */
-export const PAGES: readonly PageRoute[] = [
-  HOME,
+export const PAGES: PageRoute[] = [
+  { path: "/", load: () => import("../features/home/HomePage") },
   { path: "/species", load: () => import("../features/species/SpeciesListPage") },
   { path: "/species/new", load: () => import("../features/species/SpeciesFormPage") },
   { path: "/species/import", load: () => import("../features/species/SpeciesImportPage") },
@@ -34,7 +32,8 @@ const start = (load: LoadPage) => void load().catch(() => undefined);
 export function preloadPage(path: string): void {
   const pathname = path.split(/[?#]/)[0] || "/";
   start(loadAdminLayout);
-  start((matchRoutes([...PAGES], pathname)?.[0].route ?? HOME).load);
+  const match = matchRoutes(PAGES, pathname) ?? matchRoutes(PAGES, "/");
+  if (match) start(match[0].route.load);
 }
 
 /** Starts the imports for the current URL: the page with a session, the sign-in page without one. */

@@ -57,6 +57,7 @@ src/
 │   ├── analytics/           usage counters and per-user activity
 │   ├── audit/               spreadsheet audit report
 │   └── auth/                login page and Google Identity
+├── translations.ts          { key: { en, tet } } view of the @sda/i18n catalogs
 ├── LanguageContext.tsx      language provider
 └── useLanguage.ts           language hook that gives lang, setLang and t
 ```
@@ -73,11 +74,9 @@ The CLI writes the component into `packages/ui/src/components`.
 After that, change its `import { cn } from "cn"` line to `import { cn } from "#lib/utils"`.
 Then run `pnpm format` from the repository root, so Oxfmt formats the new file.
 The `cn` in `#lib/utils` knows the theme's custom font sizes.
-`packages/ui/cn.config.mjs` reads them from `globals.css`.
+`packages/ui/cn.config.mjs` names them.
 After a change to them, or after an upgrade of `cn`, run `pnpm --filter @sda/ui gen:cn`.
 The script regenerates `packages/ui/src/lib/cn-tables.ts`.
-CI fails when that file is stale.
-`packages/ui/package.json` pins `cn` because the tables must match the `cn/engine` version.
 
 ## Pages and chunks
 
@@ -91,10 +90,6 @@ Only `AdminLayout` provides TanStack Query.
 `PageSkeleton` reuses that markup.
 A chunk that fails to load shows a retry.
 The retry reloads the page.
-The host must send `Cache-Control: no-cache` or `max-age=0` for `index.html`.
-A cached `index.html` would name chunks that a deploy removed.
-Render sends `max-age=0` and clears its CDN caches on each deploy.
-`nginx.conf` sends `no-cache`.
 
 ## Local environment
 
