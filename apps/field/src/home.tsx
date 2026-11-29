@@ -3,7 +3,7 @@ import type { Species } from "@sda/shared/species";
 import { fetchBundle, firstSpecies } from "./bundle.ts";
 import { heading, text } from "./styles.ts";
 
-type State =
+export type State =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "ready"; species: Species | undefined };
@@ -25,6 +25,10 @@ export function Home() {
     return () => controller.abort();
   }, []);
 
+  return <HomeView state={state} />;
+}
+
+export function HomeView({ state }: { state: State }) {
   if (state.status === "loading") return <p style={text}>Loading species…</p>;
   if (state.status === "error")
     return (

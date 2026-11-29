@@ -41,7 +41,8 @@ This works because the app has no lazy chunks.
 
 ## Precache
 
-The service worker precaches HTML, JS and CSS files only.
+The service worker precaches the manifest and the HTML, JS and CSS files.
+It precaches nothing else.
 It caches no API data, photos or videos.
 An offline page load of any route gets `index.html` from the precache.
 A path with a dot names a file.

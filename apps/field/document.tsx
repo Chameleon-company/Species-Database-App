@@ -14,7 +14,7 @@ export default () => (
     </head>
     <body style={page}>
       <div id="app" tabIndex={-1} style={focusTarget} />
-      <div id="update" role="status" />
+      <div id="update" role="status" aria-atomic={false} />
       <script type="module" src="/src/main.tsx" />
     </body>
   </html>
