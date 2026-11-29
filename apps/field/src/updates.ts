@@ -17,14 +17,15 @@ export async function startUpdates({
   reload,
 }: Updates): Promise<() => void> {
   const registration = await serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
-  let accepted = false;
+  let accepted: ServiceWorker | null = null;
   const accept = () => {
     if (!registration.waiting) return reload();
-    accepted = true;
-    registration.waiting.postMessage({ type: "SKIP_WAITING" });
+    accepted = registration.waiting;
+    accepted.postMessage({ type: "SKIP_WAITING" });
   };
   const promptWhenInstalled = (worker: ServiceWorker | null) => {
-    if (worker?.state === "installed" && serviceWorker.controller) prompt(accept);
+    if (worker?.state === "installed" && worker !== accepted && serviceWorker.controller)
+      prompt(accept);
   };
   const watch = (worker: ServiceWorker | null) =>
     worker?.addEventListener("statechange", () => promptWhenInstalled(worker));

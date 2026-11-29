@@ -103,6 +103,22 @@ describe("startUpdates", () => {
     expect(prompts).toHaveLength(2);
   });
 
+  it("does not prompt again for a version the user accepted", async () => {
+    const { container, prompts, check } = await setUp();
+    container.registration.install();
+    prompts[0]?.();
+    check();
+    expect(prompts).toHaveLength(1);
+  });
+
+  it("prompts for a newer version after the user accepted an older one", async () => {
+    const { container, prompts } = await setUp();
+    container.registration.install();
+    prompts[0]?.();
+    container.registration.install();
+    expect(prompts).toHaveLength(2);
+  });
+
   it("asks the browser for a newer version on each check", async () => {
     const { container, check } = await setUp();
     check();

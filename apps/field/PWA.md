@@ -10,6 +10,8 @@ A phone in Portuguese or Indonesian shows the Tetum name, and every other phone 
 `Fini` is the short name in both languages.
 Chrome supports localised names from version 148, and older versions show the English name.
 The key format is in [Chrome's manifest localization post](https://developer.chrome.com/blog/manifest-localization).
+Plain string values work, and Chrome 150 on Linux installs the Tetum name for `pt` and `id`.
+The manifest `id` is `/`, because the app is served from the site root.
 
 ## Icons
 
