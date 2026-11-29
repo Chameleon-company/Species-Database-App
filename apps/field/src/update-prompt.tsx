@@ -14,14 +14,14 @@ export interface UpdatePromptProps {
  */
 export function UpdatePrompt({ pending, onUpdate, onClose }: UpdatePromptProps) {
   return (
-    <div class="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-10 mx-auto max-w-lg rounded-xl border border-border bg-white p-4 shadow-prompt">
+    <div class="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-10 mx-auto max-w-lg rounded-xl border border-border bg-card p-4 shadow-prompt">
       <p>
         <Bilingual message="updateReady" />
       </p>
       <div class="mt-3 grid grid-cols-2 gap-2">
         <button
           type="button"
-          class={`${button} ${pending ? "text-primary" : "bg-primary text-white"}`}
+          class={`${button} ${pending ? "text-primary" : "bg-primary text-primary-foreground"}`}
           aria-disabled={pending}
           onClick={pending ? undefined : onUpdate}
         >

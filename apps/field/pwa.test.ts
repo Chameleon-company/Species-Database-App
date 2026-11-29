@@ -88,6 +88,24 @@ const runWorker = async () => {
   return { dispatch, answer, skipWaiting };
 };
 
+/** The classes that Tailwind makes from the names in `src/index.css`. */
+const themed = [
+  "bg-background",
+  "bg-card",
+  "bg-primary",
+  "border-border",
+  "border-primary",
+  "shadow-prompt",
+  "text-foreground",
+  "text-primary",
+  "text-primary-foreground",
+];
+
+const sources = () =>
+  readdirSync(join(import.meta.dirname, "src"))
+    .filter((name) => /^(?!.*\.test\.).*\.tsx$/.test(name))
+    .map((name) => readFileSync(join(import.meta.dirname, "src", name), "utf8"));
+
 describe("production build", () => {
   beforeAll(async () => {
     vi.stubEnv("NODE_ENV", "production");
@@ -143,9 +161,13 @@ describe("production build", () => {
     expect(page).toContain(`<meta name="theme-color" content="${manifest.theme_color}" />`);
     const [sheet] = readdirSync(join(outDir, "assets")).filter((name) => name.endsWith(".css"));
     expect(page).toContain(`href="/assets/${sheet}"`);
-    expect(readFileSync(join(outDir, "assets", sheet ?? ""), "utf8")).toContain(
-      `--color-primary:${manifest.theme_color}`,
-    );
+    const css = readFileSync(join(outDir, "assets", sheet ?? ""), "utf8");
+    expect(css).toContain(`--color-primary:${manifest.theme_color}`);
+    const used = [page, ...sources()].join("\n");
+    for (const name of themed) {
+      expect(used).toContain(name);
+      expect(css).toContain(`.${name}{`);
+    }
   });
 
   it("activates a waiting worker only when the page posts SKIP_WAITING", async () => {

@@ -81,6 +81,11 @@ describe("main", () => {
     expect(render).toHaveBeenCalledWith(expect.anything(), app);
   });
 
+  it("checks for a new version right after it registers", async () => {
+    const { registration } = await setUp();
+    expect(registration.update).toHaveBeenCalledTimes(1);
+  });
+
   it("registers no service worker outside a production build", async () => {
     const { register } = await setUp({ production: false });
     expect(register).not.toHaveBeenCalled();
