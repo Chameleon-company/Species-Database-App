@@ -77,7 +77,8 @@ To add a shadcn component, run `pnpm dlx shadcn@latest add <name>` in `apps/admi
 The CLI writes the component into `packages/ui/src/components`.
 After that, change its `import { cn } from "cn"` line to `import { cn } from "#lib/utils"`.
 Then run `pnpm format` from the repository root, so Oxfmt formats the new file.
-A component that brings CSS variables stops the CLI after it writes the files, because the theme has no CSS file.
+The theme has no CSS file.
+A component that brings CSS variables stops the CLI after it writes the files.
 Add those variables to `packages/ui/src/styles/tokens.ts`.
 The `cn` in `#lib/utils` knows the theme's custom font sizes.
 `packages/ui/cn.config.mjs` names them.

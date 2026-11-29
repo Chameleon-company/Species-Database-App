@@ -15,4 +15,8 @@ After the user leaves, the router can reload the document to fetch the files of 
 The browser does not ask a second time.
 The browser's own prompt protects the input when the document reloads for another reason.
 
-The redirect to the sign-in page after a 401 or 403, the sign-out, and the navigation after a save pass `ignoreBlocker`.
+These navigations pass `ignoreBlocker`:
+
+- the redirect to the sign-in page after a 401 or 403
+- the sign-out
+- the navigation after a save or a delete
