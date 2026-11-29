@@ -251,5 +251,6 @@
   "appName": "Fini Species Database",
   "appShortName": "Fini",
   "updateReady": "A new version is ready.",
-  "update": "Update"
+  "update": "Update",
+  "noResultsFound": "No results found"
 }

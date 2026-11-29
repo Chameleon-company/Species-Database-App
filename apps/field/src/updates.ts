@@ -2,6 +2,8 @@ interface Updates {
   serviceWorker: ServiceWorkerContainer;
   /** Shows the prompt. `accept` activates the waiting version and reloads this page. */
   prompt: (accept: () => void) => void;
+  /** Runs after `accept`, until the page reloads. */
+  activating: () => void;
   reload: () => void;
 }
 
@@ -14,11 +16,13 @@ interface Updates {
 export async function startUpdates({
   serviceWorker,
   prompt,
+  activating,
   reload,
 }: Updates): Promise<() => void> {
   const registration = await serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
   let accepted: ServiceWorker | null = null;
   const accept = () => {
+    activating();
     if (!registration.waiting) return reload();
     accepted = registration.waiting;
     accepted.postMessage({ type: "SKIP_WAITING" });

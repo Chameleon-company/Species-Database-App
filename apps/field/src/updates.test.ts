@@ -47,13 +47,15 @@ const setUp = async (arrange: (container: FakeContainer) => void = () => undefin
   const container = new FakeContainer();
   arrange(container);
   const reload = vi.fn();
+  const activating = vi.fn();
   const prompts: (() => void)[] = [];
   const check = await startUpdates({
     serviceWorker: container as unknown as ServiceWorkerContainer,
     prompt: (accept) => prompts.push(accept),
+    activating,
     reload,
   });
-  return { container, reload, prompts, check };
+  return { container, reload, activating, prompts, check };
 };
 
 describe("startUpdates", () => {
@@ -148,5 +150,31 @@ describe("startUpdates", () => {
     container.activate();
     prompts[0]?.();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports that the version is activating after the user accepts, and not before", async () => {
+    const { container, activating, prompts } = await setUp();
+    container.registration.install();
+    expect(activating).not.toHaveBeenCalled();
+    prompts[0]?.();
+    expect(activating).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps running when a check for a newer version fails", async () => {
+    const { container, check, prompts } = await setUp();
+    Object.assign(container.registration, {
+      update: () => Promise.reject(new TypeError("offline")),
+    });
+    check();
+    await new Promise((resolve) => setTimeout(resolve));
+    container.registration.install();
+    expect(prompts).toHaveLength(1);
+  });
+
+  it("rejects when the browser refuses to register the worker", async () => {
+    const start = setUp((container) => {
+      container.register = () => Promise.reject(new Error("insecure"));
+    });
+    await expect(start).rejects.toThrow("insecure");
   });
 });

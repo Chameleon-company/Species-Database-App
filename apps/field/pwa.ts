@@ -1,6 +1,8 @@
 import { translate, type Locale } from "@sda/i18n/translate";
 import type { VitePWAOptions } from "vite-plugin-pwa";
 
+export const themeColor = "#2d6a0a";
+
 const name = (locale: Locale) => translate(locale, "appName");
 const shortName = (locale: Locale) => translate(locale, "appShortName");
 
@@ -19,7 +21,7 @@ const manifest = {
   lang: "en",
   display: "standalone" as const,
   background_color: "#e2ecdd",
-  theme_color: "#2d6a0a",
+  theme_color: themeColor,
   icons: [
     { src: "icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
     { src: "icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
@@ -32,11 +34,21 @@ const manifest = {
   ],
 };
 
-/** Precaches HTML, JS and CSS only. A new service worker waits until the page tells it to activate. */
+/**
+ * Matches a path and query whose path has a dot, except `/index.html`.
+ * A match names a file, and the service worker does not answer it with the page.
+ * No other route path has a dot.
+ */
+const filePath = /^(?!\/index\.html(?:\?|$))[^?]*\./;
+
+/** Precaches the manifest and the HTML, JS and CSS only. A new service worker waits until the page tells it to activate. */
 export const pwaOptions: Partial<VitePWAOptions> = {
   registerType: "prompt",
   injectRegister: false,
   manifest,
   includeManifestIcons: false,
-  workbox: { globPatterns: ["**/*.{html,js,css}"] },
+  workbox: {
+    globPatterns: ["**/*.{html,js,css}"],
+    navigateFallbackDenylist: [filePath],
+  },
 };
