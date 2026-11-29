@@ -1,7 +1,12 @@
+import { useLanguage } from "../../useLanguage";
+
 /**
  * The loading skeleton that `index.html` shows before React starts, in `#page-skeleton`.
- * Renders nothing when that element is missing.
+ * Announces the loading text. Renders nothing visible when that element is missing.
  */
 export default function PageSkeleton() {
-  return <div dangerouslySetInnerHTML={{ __html: document.getElementById("page-skeleton")?.innerHTML ?? "" }} />;
+  const { t } = useLanguage();
+  const markup = document.getElementById("page-skeleton")?.innerHTML ?? "";
+
+  return <div role="status" aria-label={t("loading")} dangerouslySetInnerHTML={{ __html: markup }} />;
 }
