@@ -15,6 +15,7 @@
     "./hooks/*": "./src/hooks/*.ts"
   },
   "scripts": {
+    "gen:cn": "cn build --full --no-css --config cn.config.mjs --out src/lib/cn-tables.ts && oxfmt src/lib/cn-tables.ts",
     "typecheck": "tsc --noEmit",
     "build": "pnpm run typecheck"
   },
