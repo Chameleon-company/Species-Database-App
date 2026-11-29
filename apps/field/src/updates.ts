@@ -10,7 +10,8 @@ interface Updates {
 /**
  * Registers `sw.js` and calls `prompt` each time a version waits behind the one that controls this
  * page. Reloads only after `accept`. When another page activates the waiting version, this page
- * keeps running, and `accept` reloads it at once. Returns a function that shows the prompt again when
+ * keeps running, and `accept` reloads it at once. When the accepted version turns redundant, the
+ * prompt comes back. Returns a function that shows the prompt again when
  * a version still waits, and checks for a newer one.
  */
 export async function startUpdates({
@@ -23,9 +24,15 @@ export async function startUpdates({
   let accepted: ServiceWorker | null = null;
   const accept = () => {
     activating();
-    if (!registration.waiting) return reload();
-    accepted = registration.waiting;
-    accepted.postMessage({ type: "SKIP_WAITING" });
+    const { waiting } = registration;
+    if (waiting?.state !== "installed") return reload();
+    accepted = waiting;
+    waiting.addEventListener("statechange", () => {
+      if (waiting.state !== "redundant" || accepted !== waiting) return;
+      accepted = null;
+      prompt(accept);
+    });
+    waiting.postMessage({ type: "SKIP_WAITING" });
   };
   const promptWhenInstalled = (worker: ServiceWorker | null) => {
     if (worker?.state === "installed" && worker !== accepted && serviceWorker.controller)

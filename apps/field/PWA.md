@@ -50,3 +50,10 @@ An offline page load of any route gets `index.html` from the precache.
 A path with a dot names a file, except `/index.html`.
 The service worker never answers a missing file with `index.html`, because that is HTML with status 200.
 For this reason, a route param never has a dot.
+
+## Browsers
+
+The app needs Chrome or Android WebView 111, because Tailwind CSS v4 needs it.
+The build target in `vite.config.ts` is the same version.
+An older browser shows the page with no styles, or no page.
+SDA-F10 tests the app on the phones of the field teams.

@@ -177,4 +177,26 @@ describe("startUpdates", () => {
     });
     await expect(start).rejects.toThrow("insecure");
   });
+
+  it("shows the prompt again when the accepted version turns redundant", async () => {
+    const { container, prompts, reload } = await setUp();
+    const worker = container.registration.install();
+    prompts[0]?.();
+    worker.state = "redundant";
+    worker.dispatchEvent(new Event("statechange"));
+    expect(prompts).toHaveLength(2);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it.each(["activating", "activated", "redundant"])(
+    "reloads when the waiting version is already %s",
+    async (state) => {
+      const { container, prompts, reload } = await setUp();
+      const worker = container.registration.install();
+      worker.state = state;
+      prompts[0]?.();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(worker.posted).toEqual([]);
+    },
+  );
 });
