@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { createBuilder, type Plugin, type Rolldown } from "vite";
@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { saveAdminToken } from "./src/shared/api/adminSession";
 
 const root = import.meta.dirname;
-const outDir = mkdtempSync(join(root, "node_modules/.build-test-"));
 let page = "";
 let chunks: Rolldown.OutputChunk[] = [];
 let styles = "";
@@ -22,9 +21,9 @@ const collect: Plugin = {
 
 beforeAll(async () => {
   vi.stubEnv("NODE_ENV", "production");
-  const builder = await createBuilder({ root, logLevel: "silent", plugins: [collect], build: { outDir } });
+  const builder = await createBuilder({ root, logLevel: "silent", plugins: [collect] });
   await builder.buildApp();
-  const dist = join(outDir, "client");
+  const dist = join(root, "dist/client");
   page = readFileSync(join(dist, "index.html"), "utf8");
   styles = readdirSync(join(dist, "assets"))
     .filter((name) => name.endsWith(".css"))
@@ -35,7 +34,6 @@ beforeAll(async () => {
 afterAll(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  rmSync(outDir, { recursive: true });
 });
 
 describe("the built page", () => {

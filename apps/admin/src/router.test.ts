@@ -58,6 +58,20 @@ describe("an old hash link before the router starts", () => {
   });
 });
 
+describe("getRouter in a browser", () => {
+  it("opens the path of an old hash link before it creates the router", () => {
+    const opened = new Error("opened");
+    const replaceState = vi.fn<(...args: unknown[]) => void>(() => {
+      throw opened;
+    });
+    vi.stubGlobal("document", {});
+    vi.stubGlobal("window", { location: { hash: "#/species/5" }, history: { replaceState } });
+    expect(() => getRouter()).toThrow(opened);
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/species/5");
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("unknown paths", () => {
   it.each(["/nope", "/species/5/x", "/#/removed"])("%s opens the home page", async (path) => {
     expect(await open(path)).toBe("/");

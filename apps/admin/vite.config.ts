@@ -9,6 +9,7 @@ export default defineConfig({
   plugins: [
     tanstackStart({
       spa: { enabled: true, maskPath: "/admin-login", prerender: { outputPath: "/index.html" } },
+      router: { routeFileIgnorePattern: "\\.test\\." },
     }),
     react(),
     tailwindcss(),

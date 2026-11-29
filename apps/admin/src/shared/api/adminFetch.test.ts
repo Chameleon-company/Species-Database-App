@@ -27,8 +27,8 @@ describe("a 401", () => {
     expect(assign.mock.calls).toEqual([["/admin-login"]]);
   });
 
-  it("does not reload the sign-in page", async () => {
-    openAt("/admin-login");
+  it.each(["/admin-login", "/admin-login/"])("does not reload the sign-in page at %s", async (path) => {
+    openAt(path);
     await expect(adminFetch("/x")).rejects.toThrow(SessionEndedError);
     expect(assign).not.toHaveBeenCalled();
   });
