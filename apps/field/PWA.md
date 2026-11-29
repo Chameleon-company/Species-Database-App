@@ -35,6 +35,8 @@ The page reloads only after that tap.
 Close hides the prompt until the app next becomes visible or comes online.
 Close moves focus to the page.
 After the tap on Update, both buttons do nothing until the page reloads.
+Update shows Loading and loses its fill.
+Close dims.
 Another open tab keeps its prompt.
 That tab also keeps working until the user taps Update in it.
 This works because the app has no lazy chunks.

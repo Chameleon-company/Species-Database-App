@@ -36,11 +36,12 @@ const manifest = {
 };
 
 /**
- * Matches a path and query whose path has a dot. A route path never has one, so it names a file.
+ * Matches a path and query whose path has a dot.
+ * A route path never has a dot.
  */
 const filePath = /^[^?]*\./;
 
-/** Precaches HTML, JS and CSS only. A new service worker waits until the page tells it to activate. */
+/** Precaches the manifest and the HTML, JS and CSS only. A new service worker waits until the page tells it to activate. */
 export const pwaOptions: Partial<VitePWAOptions> = {
   registerType: "prompt",
   injectRegister: false,
