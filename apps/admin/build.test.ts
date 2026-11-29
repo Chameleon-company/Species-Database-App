@@ -34,7 +34,9 @@ describe("the page chunks", () => {
 
   it.each([...files, "_admin.tsx", "admin-login.tsx"])("%s loads as its own chunk", (file) => {
     const own = chunks.filter(({ moduleIds }) => moduleIds.some((id) => id.includes(`/routes/${file}?tsr-split`)));
-    expect(own.some(({ isEntry, isDynamicEntry }) => !isEntry && isDynamicEntry)).toBe(true);
+    expect(own).toHaveLength(1);
+    expect(own[0]).toMatchObject({ isEntry: false, isDynamicEntry: true });
+    expect(own[0]?.moduleIds.filter((id) => id.includes("?tsr-split"))).toHaveLength(1);
   });
 });
 
