@@ -23,8 +23,23 @@ class WorkerRequest extends Request {
   }
 }
 
-/** Runs the built `sw.js` in a context with stub worker globals and no network. */
+const memoryCache = () => {
+  const entries = new Map<string, Response>();
+  const href = (request: Request | string) =>
+    typeof request === "string" ? new URL(request, origin).href : request.url;
+  return {
+    match: (request: Request | string) => Promise.resolve(entries.get(href(request))?.clone()),
+    put: (request: Request, response: Response) =>
+      Promise.resolve(void entries.set(href(request), response)),
+    keys: () => Promise.resolve([...entries.keys()].map((url) => new Request(url))),
+    delete: (request: Request) => Promise.resolve(entries.delete(href(request))),
+  };
+};
+
+/** Runs the built `sw.js` in a context with stub worker globals. Only `install` has a network. */
 const runWorker = async () => {
+  const cache = memoryCache();
+  let online = true;
   const listeners = new Map<string, Listener[]>();
   const skipWaiting = vi.fn();
   const scope: Record<string, unknown> = {
@@ -33,8 +48,13 @@ const runWorker = async () => {
     skipWaiting,
     addEventListener: (type: string, listener: Listener) =>
       listeners.set(type, [...(listeners.get(type) ?? []), listener]),
-    caches: { match: ({ url }: Request) => Promise.resolve(new Response(url)) },
-    fetch: () => Promise.reject(new Error("no network")),
+    caches: { ...cache, open: () => Promise.resolve(cache), keys: () => Promise.resolve([]) },
+    fetch: ({ url }: Request) =>
+      online
+        ? Promise.resolve(new Response(readFileSync(join(outDir, new URL(url).pathname), "utf8")))
+        : Promise.reject(new Error("no network")),
+    ExtendableEvent: class {},
+    setTimeout,
     FetchEvent: class {},
     URL,
     Request: WorkerRequest,
@@ -49,6 +69,13 @@ const runWorker = async () => {
   await new Promise((resolve) => setTimeout(resolve));
   const dispatch = (type: string, event: Record<string, unknown>) =>
     listeners.get(type)?.forEach((listener) => listener(event));
+  const pending: Promise<unknown>[] = [];
+  dispatch("install", {
+    type: "install",
+    waitUntil: (done: Promise<unknown>) => pending.push(done),
+  });
+  await Promise.all(pending);
+  online = false;
   const answer = async (path: string) => {
     const responses: Promise<Response>[] = [];
     dispatch("fetch", {
@@ -56,8 +83,7 @@ const runWorker = async () => {
       respondWith: (response: Promise<Response>) => responses.push(response),
       waitUntil: () => undefined,
     });
-    const body = await (await responses[0])?.text();
-    return body && new URL(body).pathname;
+    return (await responses[0])?.text();
   };
   return { dispatch, answer, skipWaiting };
 };
@@ -110,6 +136,7 @@ describe("production build", () => {
     });
     const page = readFileSync(join(outDir, "index.html"), "utf8");
     expect(page).toContain('<link rel="manifest" href="/manifest.webmanifest">');
+    for (const id of ["app", "update"]) expect(page).toContain(`<div id="${id}"`);
     expect(page).toContain(`<meta name="theme-color" content="${manifest.theme_color}"/>`);
   });
 
@@ -123,6 +150,7 @@ describe("production build", () => {
 
   it("answers page paths from the precache and leaves every file path to the network", async () => {
     const { answer } = await runWorker();
+    const page = readFileSync(join(outDir, "index.html"), "utf8");
     const pages = ["/", "/index.html", "/species/9", "/species/9?q=a.b", "/a/b/c/"];
     const files = [
       "/icons/icon-192.png",
@@ -131,7 +159,7 @@ describe("production build", () => {
       "/.well-known/assetlinks",
       "/assets/missing.js",
     ];
-    expect(await Promise.all(pages.map(answer))).toEqual(pages.map(() => "/index.html"));
+    expect(await Promise.all(pages.map(answer))).toEqual(pages.map(() => page));
     expect(await Promise.all(files.map(answer))).toEqual(files.map(() => undefined));
   });
 });

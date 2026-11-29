@@ -69,4 +69,4 @@ export const primaryButton = {
   background: green,
 } satisfies DOMCSSProperties;
 
-export const pendingButton = { opacity: "0.6" } satisfies DOMCSSProperties;
+export const pendingButton = { ...button, opacity: "0.6" } satisfies DOMCSSProperties;

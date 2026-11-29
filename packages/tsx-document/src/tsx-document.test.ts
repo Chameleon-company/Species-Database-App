@@ -40,8 +40,12 @@ describe("build", () => {
 
   it("fails when the page has no module script", async () => {
     await expect(buildPage("broken.tsx")).rejects.toThrow(
-      'broken.tsx rendered a page with no type="module"',
+      "broken.tsx rendered a page with no module script",
     );
+  });
+
+  it("fails when a header element stands in for the head", async () => {
+    await expect(buildPage("headless.tsx")).rejects.toThrow("rendered a page with no head");
   });
 
   it("fails when the page file does not exist", async () => {
@@ -97,6 +101,15 @@ describe("dev server", () => {
     return seen;
   };
 
+  it("leaves a change to a module that the page does not import to Vite", async () => {
+    const { get, sent } = await start("document.tsx");
+    await get("/");
+    const now = new Date();
+    utimesSync(join(root, "src/counter.tsx"), now, new Date(now.getTime() + 1_000));
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(sent).not.toHaveBeenCalledWith({ type: "full-reload" });
+  });
+
   it("finds every dependency before the first page load on a clean cache, with no error", async () => {
     const { server, get, sent } = await start("document.tsx");
     const { depsOptimizer } = server.environments.client;
@@ -133,7 +146,7 @@ describe("dev server", () => {
   it("answers 500 when the page is broken", async () => {
     const { get } = await start("broken.tsx");
     expect((await get("/")).status).toBe(500);
-    expect(errors.join()).toContain('no type="module"');
+    expect(errors.join()).toContain("no module script");
   });
 
   it.each(["document.tsx", "title.ts"])("reloads the page when %s changes", async (name) => {

@@ -9,7 +9,6 @@ export interface UpdatePromptProps {
 
 /** While `pending`, both buttons keep focus and are `aria-disabled`, and a tap does nothing. */
 export function UpdatePrompt({ pending, onUpdate, onClose }: UpdatePromptProps) {
-  const pendingStyle = pending && pendingButton;
   return (
     <div style={prompt}>
       <p style={text}>
@@ -18,7 +17,7 @@ export function UpdatePrompt({ pending, onUpdate, onClose }: UpdatePromptProps) 
       <div style={promptActions}>
         <button
           type="button"
-          style={{ ...primaryButton, ...pendingStyle }}
+          style={primaryButton}
           aria-disabled={pending}
           onClick={pending ? undefined : onUpdate}
         >
@@ -26,7 +25,7 @@ export function UpdatePrompt({ pending, onUpdate, onClose }: UpdatePromptProps) 
         </button>
         <button
           type="button"
-          style={{ ...button, ...pendingStyle }}
+          style={pending ? pendingButton : button}
           aria-disabled={pending}
           onClick={pending ? undefined : onClose}
         >

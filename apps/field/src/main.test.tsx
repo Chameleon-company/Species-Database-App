@@ -8,7 +8,12 @@ vi.mock("preact", async (original) => ({
   render,
 }));
 
-type Props = { onClick?: () => void; children?: ComponentChildren; lang?: string };
+type Props = {
+  "aria-disabled"?: boolean;
+  onClick?: () => void;
+  children?: ComponentChildren;
+  lang?: string;
+};
 
 const nodes = (tree: unknown): VNode<Props>[] => {
   if (Array.isArray(tree))
@@ -98,6 +103,7 @@ describe("main", () => {
 
   it("shows the prompt in English and Tetum", async () => {
     const { last } = await setUp();
+    expect(buttons(last()).map(({ props }) => props["aria-disabled"])).toEqual([false, false]);
     expect(texts(last())).toEqual([
       "en: A new version is ready.",
       "tet: Versaun foun prontu ona.",
@@ -123,6 +129,7 @@ describe("main", () => {
     buttons(last())[0]?.props.onClick?.();
     expect(waiting.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
     expect(buttons(last()).map(({ props }) => props.onClick)).toEqual([undefined, undefined]);
+    expect(buttons(last()).map(({ props }) => props["aria-disabled"])).toEqual([true, true]);
     expect(texts(last())).toContain("en: Loading...");
   });
 
