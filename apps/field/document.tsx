@@ -1,6 +1,6 @@
 import { translate } from "@sda/i18n/translate";
 import { themeColor } from "./pwa.ts";
-import { page } from "./src/styles.ts";
+import { focusTarget, page } from "./src/styles.ts";
 
 export default () => (
   <html lang="en">
@@ -13,7 +13,7 @@ export default () => (
       <title>{translate("en", "appName")}</title>
     </head>
     <body style={page}>
-      <div id="app" />
+      <div id="app" tabIndex={-1} style={focusTarget} />
       <div id="update" role="status" />
       <script type="module" src="/src/main.tsx" />
     </body>

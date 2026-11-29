@@ -13,6 +13,9 @@ export const page = {
 
 export const text = { margin: "0" } satisfies DOMCSSProperties;
 
+/** Focusable by script only, so it needs no focus ring. */
+export const focusTarget = { outline: "none" } satisfies DOMCSSProperties;
+
 export const heading = {
   margin: "0",
   fontSize: "1.5rem",
@@ -65,3 +68,5 @@ export const primaryButton = {
   color: "#fff",
   background: green,
 } satisfies DOMCSSProperties;
+
+export const pendingButton = { opacity: "0.6" } satisfies DOMCSSProperties;
