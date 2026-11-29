@@ -22,9 +22,11 @@ async function setUpUpdates(promptRoot: Element) {
 }
 
 const promptRoot = document.getElementById("update");
-if (import.meta.env.PROD && promptRoot && "serviceWorker" in navigator)
-  window.addEventListener("load", () => {
-    setUpUpdates(promptRoot).catch((error: unknown) =>
+if (import.meta.env.PROD && promptRoot && "serviceWorker" in navigator) {
+  const start = () =>
+    void setUpUpdates(promptRoot).catch((error: unknown) =>
       console.error("Service worker registration failed", error),
     );
-  });
+  if (document.readyState === "complete") start();
+  else window.addEventListener("load", start, { once: true });
+}
