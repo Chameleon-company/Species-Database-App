@@ -109,7 +109,7 @@ function checkTable(bundle: Record<string, unknown>, name: keyof Rows) {
   }
   const expected = Object.keys(getTableColumns(TABLES[name])).sort();
   for (const row of rows) {
-    if (!isDeepStrictEqual(Object.keys(row as object).sort(), expected)) {
+    if (!isDeepStrictEqual(Object.keys(row ?? {}).sort(), expected)) {
       throw new Error(`A ${name} row in the bundle does not have the columns of the dev table.`);
     }
   }

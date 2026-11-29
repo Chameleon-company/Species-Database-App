@@ -465,7 +465,7 @@ Keep the admin origin first in `CORS_ORIGINS`, because the API links to the firs
 
 Render links each service to its Blueprint entry by service name.
 Renaming a service does not change its `onrender.com` URL.
-The Android app and the field app hardcode these URLs.
+The Android app, the field app and `apps/api/scripts/copy-prod-to-dev.ts` hardcode these URLs.
 A new service URL needs a new app release.
 
 The API runs in Render's `singapore` region, beside the Supabase projects in `ap-southeast-1`.
@@ -498,15 +498,23 @@ It adds one changelog row, and each device that uses dev then loads the full dat
 A run with no new production data changes nothing.
 If a run fails, the dev rows stay as they were.
 Files that the run already copied stay in dev Storage, and the next run skips them.
-It never deletes a file from dev Storage.
-Delete old saves by hand in the dashboard.
+It never deletes a file from dev Storage, but it replaces a file at the same path.
+The undo below does not bring that old file back.
+Each save is about 120 KB, and you delete old saves by hand in the dashboard.
+
+The dev project needs the public buckets `species_images`, `media` and `species_videos`.
+On 29 November 2026 the rows use 113 files of 188 MB in total, and the largest is 48 MB.
+The Free plan allows 50 MB for each file, and the run stops on a larger one.
+The first run downloads all of them from production, and later runs download only changed files.
+
 A media link that is not in production Storage, such as a YouTube link, stays as it is.
 
 The secrets live in the GitHub environment `dev`, and no key goes on your machine.
 Set it up in this order:
 
 1. Create the `dev` environment in the repository settings.
-2. Set its deployment branches to `master` only. This stops a workflow on another branch from reading the secrets.
+2. Set its deployment branches to `master` only.
+   This stops a workflow on another branch from reading the secrets.
 3. Add these secrets to it:
 
 | Secret | Value |
@@ -521,11 +529,15 @@ Put the content of the save between the two `$save$` marks in this script, then 
 
 ```sql
 begin;
+lock table public.species_en, public.species_tet, public.media, public.changelog in share row exclusive mode;
 create temp table saved on commit drop as select $save$ PASTE HERE $save$::jsonb as rows;
 delete from public.species_en;
 insert into public.species_en select r.* from saved, jsonb_populate_recordset(null::public.species_en, rows->'species_en') r;
 insert into public.species_tet select r.* from saved, jsonb_populate_recordset(null::public.species_tet, rows->'species_tet') r;
 insert into public.media select r.* from saved, jsonb_populate_recordset(null::public.media, rows->'media') r;
+select setval('public.species_en_species_id_seq', greatest((select last_value from public.species_en_species_id_seq), (select max(species_id) from public.species_en)));
+select setval('public.species_tet_species_id_seq', greatest((select last_value from public.species_tet_species_id_seq), (select max(species_id) from public.species_tet)));
+select setval('public.media_media_id_seq', greatest((select last_value from public.media_media_id_seq), (select max(media_id) from public.media)));
 insert into public.changelog (version, entity_type, operation)
   select max(version) + 1, 'media', 'UPDATE' from public.changelog;
 commit;

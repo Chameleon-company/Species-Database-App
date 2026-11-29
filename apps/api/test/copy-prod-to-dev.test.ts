@@ -200,6 +200,7 @@ describe("parseBundle", () => {
       { ...bundle(), species_en: [{ ...species(1), colour: "red" }] },
       "columns of the dev table",
     ],
+    ["a null row", { ...bundle(), species_en: [null] }, "columns of the dev table"],
     ["media with no species", { ...bundle(), media: [photo(1, 99)] }, "no English species"],
     ["Tetum with no English", { ...bundle(), species_tet: [species(99)] }, "no English species"],
   ])("refuses %s", (_, value, message) => {
