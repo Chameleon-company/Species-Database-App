@@ -19,7 +19,8 @@ General users and field users have no access to it.
 | --- | --- |
 | UI | React 19, TypeScript, Vite |
 | Components | shadcn/ui (Radix, `new-york` style) from the `@sda/ui` workspace package |
-| Styling | Tailwind CSS v4 with the theme tokens in `packages/ui/src/styles/globals.css` |
+| Routing | TanStack Router, with file routes and path URLs |
+| Styling | Tailwind CSS v4 with the theme tokens in `packages/ui/src/styles/tokens.ts` |
 | Forms | TanStack Form |
 | Server data | TanStack Query |
 | Tables | TanStack Table v9, through `@sda/ui/components/data-table` |
@@ -35,19 +36,22 @@ General users and field users have no access to it.
 ## Project structure
 
 ```text
+document.tsx                 the HTML page, rendered into index.html by the build
+public/session.js            hides the page skeleton when nobody is signed in
 src/
-├── main.tsx                 entry: language, router, page preload
-├── index.css                font and the shared @sda/ui theme
+├── main.tsx                 entry: language and router
+├── router.ts                router options
+├── routes/                  one file for each route, with the auth guards
+├── routeTree.gen.ts         generated from routes/
 ├── app/
-│   ├── App.tsx              routes, each page loaded with lazy()
-│   ├── pages.ts             path and import of each page, and the preload
-│   ├── PageBoundary.tsx     error boundary with a retry for a failed chunk
+│   ├── Root.tsx             the page and the toast region
+│   ├── PageFailed.tsx       error page with a retry for a failed chunk
 │   ├── queryClient.ts       TanStack Query defaults
-│   └── layout/              auth guards, sidebar, top bar, logout
+│   └── layout/              sidebar, top bar, logout
 ├── shared/
 │   ├── api/                 adminFetch, session, requestJson and ApiError
-│   ├── form/                useAppForm and the shadcn-bound text field
-│   └── ui/                  Page, PageSkeleton, SearchField, ConfirmDialog, LoadError,
+│   ├── form/                useAppForm, the shadcn-bound text field and the unsaved prompt
+│   └── ui/                  Page, page skeleton, SearchField, ConfirmDialog, LoadError,
 │                            FileDropzone, LanguageSwitch, table texts
 ├── features/
 │   ├── home/                dashboard with the species table
@@ -73,6 +77,8 @@ To add a shadcn component, run `pnpm dlx shadcn@latest add <name>` in `apps/admi
 The CLI writes the component into `packages/ui/src/components`.
 After that, change its `import { cn } from "cn"` line to `import { cn } from "#lib/utils"`.
 Then run `pnpm format` from the repository root, so Oxfmt formats the new file.
+A component that brings CSS variables stops the CLI after it writes the files, because the theme has no CSS file.
+Add those variables to `packages/ui/src/styles/tokens.ts`.
 The `cn` in `#lib/utils` knows the theme's custom font sizes.
 `packages/ui/cn.config.mjs` names them.
 After a change to them, or after an upgrade of `cn`, run `pnpm --filter @sda/ui gen:cn`.
@@ -81,15 +87,23 @@ The script regenerates `packages/ui/src/lib/cn-tables.ts`.
 ## Pages and chunks
 
 Each page is its own JavaScript chunk.
-To add a page, add its path and `import()` to `PAGES` in `src/app/pages.ts`.
+To add a page, add a file to `src/routes`.
+The file name sets the path, and the files in `src/routes/_admin` need a session.
+The dev server and the build write `src/routeTree.gen.ts` from these files.
+Commit that file and never edit it by hand.
+CI fails when it is out of date.
 The sign-in page loads no layout, no TanStack Query and no toasts.
-Put every page that uses a query inside `AdminLayout`.
+Put every page that uses a query in `src/routes/_admin`.
 Only `AdminLayout` provides TanStack Query.
 
-`index.html` shows a skeleton before React starts.
-`PageSkeleton` reuses that markup.
-A chunk that fails to load shows a retry.
+`document.tsx` shows a skeleton before React starts.
+It must run no hook, because the build renders it without the language provider.
+`public/session.js` runs before the first paint and hides the skeleton when no session exists.
+A chunk that fails to load reloads the page once, because a new deploy replaces the chunks.
+If the load fails again, the page shows a retry.
 The retry reloads the page.
+
+The old hash links, such as `/#/species/5`, redirect to the path URL.
 
 ## Local environment
 
