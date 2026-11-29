@@ -70,6 +70,11 @@ describe("main", () => {
     vi.unstubAllEnvs();
   });
 
+  it("renders the app into the page", async () => {
+    const { app } = await setUp();
+    expect(render).toHaveBeenCalledWith(expect.anything(), app);
+  });
+
   it("registers no service worker outside a production build", async () => {
     const { register } = await setUp({ production: false });
     expect(register).not.toHaveBeenCalled();
