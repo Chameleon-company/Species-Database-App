@@ -320,6 +320,9 @@ Production and the Android app still use `apps/field-legacy`.
 `render.yaml` does not deploy `apps/field`.
 `apps/field` has no HTML file and no CSS file.
 `packages/tsx-document` renders `index.html` from `apps/field/document.tsx`.
+The admin renders its own `apps/admin/document.tsx` the same way.
+The admin uses path URLs, so its host must serve `index.html` for every path with no file.
+`render.yaml` and `apps/admin/nginx.conf` do this.
 The styles are typed objects in `apps/field/src/styles.ts`.
 The `apps/field` build fails when its first load is over 50 KiB gzip.
 The budget is in `apps/field/vite.config.ts`.
