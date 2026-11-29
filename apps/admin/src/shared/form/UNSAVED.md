@@ -1,8 +1,12 @@
 # The unsaved prompt
 
-The prompt covers the navigations of the browser and of the router: Back, Forward, a link and a reload.
-The species, media and user forms use it.
-Escape, a click outside and Cancel close the media and user dialogs with no question, because the user closes the dialog on purpose.
+Two prompts protect unsaved input.
+
+- `UnsavedPrompt` asks before Back, Forward and a link.
+- The browser's own prompt asks before a reload and before the tab closes.
+
+The species, media and user forms use both.
+Escape, a click outside and Cancel close the media and user dialogs with no question and lose the input.
 
 `blockUnsaved` calls `history.block`, and `UnsavedPrompt` does not use `useBlocker` from TanStack Router.
 
@@ -24,3 +28,6 @@ These navigations pass `ignoreBlocker`:
 - the redirect to the sign-in page after a 401 or 403
 - the sign-out
 - the navigation after a save or a delete
+
+A Back or Forward to an entry that the router did not write passes with no question.
+Its state holds no index, and the router cannot return from it.

@@ -44,7 +44,7 @@ export default function LoginPage() {
     setPending(method);
     try {
       await login();
-      await router.preloadRoute({ to: "/" }).catch(() => undefined);
+      void router.preloadRoute({ to: "/" });
       void navigate({ to: "/" });
     } catch (error) {
       setError(t(errorKey(error)));
