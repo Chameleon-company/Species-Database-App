@@ -21,6 +21,12 @@ export const heading = {
 
 export const block = { display: "block" } satisfies DOMCSSProperties;
 
+export const link = {
+  display: "inline-block",
+  padding: "12px 0",
+  color: green,
+} satisfies DOMCSSProperties;
+
 export const prompt = {
   position: "fixed",
   zIndex: "10",
