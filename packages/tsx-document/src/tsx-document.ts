@@ -7,14 +7,22 @@ type Options = {
   render: (document: () => unknown) => string;
 };
 
+const parts = [
+  ["head", /<head[\s>]/],
+  ["body", /<body[\s>]/],
+  ["module script", /<script[^>]*\stype="module"/],
+] as const;
+
 /**
  * Renders `index.html` from the default export of `file`. The build and the dev server read it as
  * the entry page. Throws when the output has no head, no body or no module script. The dev server
- * reloads the page when `file` or a module it imports changes.
+ * reloads the page when `file` or a module it imports by path changes. A package import stays as first
+ * loaded until the server restarts.
  */
 export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin {
   let config: ResolvedConfig;
   let id = "";
+  let watch: (files: string[]) => void = () => undefined;
   const watched = new Set([normalizePath(file)]);
   const html = async () => {
     const { module, dependencies } = await runnerImport<{ default: () => unknown }>(file, {
@@ -24,9 +32,10 @@ export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin 
       oxc: { jsx: { runtime: "automatic", importSource: jsxImportSource } },
     });
     for (const dependency of dependencies) watched.add(normalizePath(dependency));
+    watch([...watched]);
     const output = `<!doctype html>${render(module.default)}`;
-    for (const part of ["<head", "<body", 'type="module"'])
-      if (!output.includes(part)) throw new Error(`${file} rendered a page with no ${part}`);
+    for (const [part, pattern] of parts)
+      if (!pattern.test(output)) throw new Error(`${file} rendered a page with no ${part}`);
     return output;
   };
   return {
@@ -41,7 +50,8 @@ export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin 
       source === "index.html" || normalizePath(source) === id ? id : undefined,
     load: (source) => (source === id ? html() : undefined),
     configureServer(server) {
-      server.watcher.add(file);
+      watch = (files) => server.watcher.add(files);
+      watch([file]);
       server.watcher.on("change", (path) => {
         if (watched.has(normalizePath(path))) server.ws.send({ type: "full-reload" });
       });

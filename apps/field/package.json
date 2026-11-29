@@ -12,14 +12,14 @@
   "dependencies": {
     "@sda/i18n": "workspace:*",
     "@sda/shared": "workspace:*",
-    "preact": "^11.2.0",
+    "preact": "catalog:",
     "wouter-preact": "3.13.0"
   },
   "devDependencies": {
     "@preact/preset-vite": "2.10.6",
     "@sda/tsx-document": "workspace:*",
     "@types/node": "catalog:",
-    "preact-render-to-string": "6.8.3",
+    "preact-render-to-string": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plugin-pwa": "2.0.0",

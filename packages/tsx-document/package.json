@@ -12,10 +12,13 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "preact": "^11.2.0",
-    "preact-render-to-string": "6.8.3",
+    "preact": "catalog:",
+    "preact-render-to-string": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "vite": "catalog:"
   }
 }
