@@ -10,9 +10,9 @@ interface Updates {
 /**
  * Registers `sw.js` and calls `prompt` each time a version waits behind the one that controls this
  * page. Reloads only after `accept`. When another page activates the waiting version, this page
- * keeps running, and `accept` reloads it at once. When the accepted version
- * fails, the prompt comes back, and `accept` activates the version that waits or reloads. Returns a
- * function that shows the prompt again when a version still waits, and checks for a newer one.
+ * keeps running, and `accept` reloads it at once. When the accepted version fails, `prompt` runs
+ * again, and `accept` activates the version that waits or reloads. Returns a function that shows
+ * the prompt again when a version still waits, and checks for a newer one.
  */
 export async function startUpdates({
   serviceWorker,
