@@ -1,8 +1,14 @@
 # SDA-S05: stop the production Supabase project from pausing.
 #
 # Why: Supabase pauses a Free plan project after 7 days of low activity, and
-# that has taken the app down before. xPand declined to fund Supabase Pro, so
-# this job reads the database through the live API once a day.
+# that has taken the app down before. This job reads the database through the
+# live API once a day.
+#
+# xPand and Supabase Pro: the SDA-S05 owner did not contact xPand about funding
+# it, so this card has no answer from them. After the sprint meeting, the owner
+# decided the team would go ahead with this GitHub Actions check. A paid project
+# is not paused for inactivity, so this job can be removed if the project moves
+# to Pro.
 #
 # Why /health: it reads one species_en row. /api/health is not a safe choice,
 # because SDA-S04 changes it to answer without touching the database.
