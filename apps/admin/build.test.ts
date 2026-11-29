@@ -1,30 +1,42 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { build, type Rolldown } from "vite";
+import { createBuilder, type Plugin, type Rolldown } from "vite";
 import { beforeAll, describe, expect, it } from "vitest";
 
+const root = import.meta.dirname;
 let page = "";
 let chunks: Rolldown.OutputChunk[] = [];
 let styles = "";
 
+/** Keeps the browser chunks of the build, before Start renders the page from the server build. */
+const collect: Plugin = {
+  name: "collect",
+  generateBundle(_, bundle) {
+    if (this.environment.name === "client")
+      chunks = Object.values(bundle).filter((file) => file.type === "chunk");
+  },
+};
+
 beforeAll(async () => {
-  const result = await build({ root: import.meta.dirname, logLevel: "silent", build: { write: false } });
-  const { output } = [result].flat()[0] as Rolldown.RolldownOutput;
-  chunks = output.filter((file) => file.type === "chunk");
-  const asset = (end: string) =>
-    output.flatMap((file) => (file.type === "asset" && file.fileName.endsWith(end) ? [String(file.source)] : []))[0] ?? "";
-  page = asset("index.html");
-  styles = asset(".css");
+  const builder = await createBuilder({ root, logLevel: "silent", plugins: [collect] });
+  await builder.buildApp();
+  const dist = join(root, "dist/client");
+  page = readFileSync(join(dist, "index.html"), "utf8");
+  styles = readdirSync(join(dist, "assets"))
+    .filter((name) => name.endsWith(".css"))
+    .map((name) => readFileSync(join(dist, "assets", name), "utf8"))
+    .join("");
 }, 60_000);
 
 describe("the built page", () => {
   it("holds the skeleton and the script that hides it", () => {
-    expect(page).toContain('id="page-skeleton"');
-    expect(page).toContain('<script src="/session.js">');
+    expect(page).toContain('<div class="in-[.signed-out]:hidden">');
+    expect(page).toContain('<script src="/session.js"></script>');
   });
 
   it("has a style for each class that the skeleton needs", () => {
-    for (const rule of ["peer-not-empty\\:hidden", "in-\\[\\.signed-out\\]\\:hidden", "animate-pulse"])
+    for (const rule of ["in-\\[\\.signed-out\\]\\:hidden", "animate-pulse"])
       expect(styles).toContain(rule);
   });
 });

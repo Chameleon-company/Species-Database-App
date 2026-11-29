@@ -17,9 +17,9 @@ General users and field users have no access to it.
 
 | Part | Choice |
 | --- | --- |
-| UI | React 19, TypeScript, Vite |
+| Framework | TanStack Start in SPA mode, with React 19, TypeScript and Vite |
 | Components | shadcn/ui (Radix, `new-york` style) from the `@sda/ui` workspace package |
-| Routing | TanStack Router, with file routes and path URLs, pinned exactly because `blockUnsaved` depends on its history |
+| Routing | TanStack Router, the router of Start, pinned exactly because `blockUnsaved` depends on its history |
 | Styling | Tailwind CSS v4 with the theme tokens in `packages/ui/src/styles/globals.css` |
 | Forms | TanStack Form |
 | Server data | TanStack Query |
@@ -36,16 +36,18 @@ General users and field users have no access to it.
 ## Project structure
 
 ```text
-document.tsx                 the HTML page, rendered into index.html by the build
 public/session.js            hides the page skeleton when nobody is signed in
 src/
-├── main.tsx                 entry: language and router
-├── router.ts                router options
+├── router.tsx               router options
 ├── routes/                  one file for each route, with the auth guards
 ├── routeTree.gen.ts         generated from routes/
 ├── app/
+│   ├── Document.tsx         the HTML page
+│   ├── BrowserPage.tsx      what renders in the browser only, with the language
+│   ├── ShellSkeleton.tsx    the skeleton in the built page
 │   ├── Root.tsx             the page and the toast region
 │   ├── PageFailed.tsx       error page with a retry for a failed chunk
+│   ├── hashPath.ts          the path in an old hash link
 │   ├── queryClient.ts       TanStack Query defaults
 │   └── layout/              sidebar, top bar, logout
 ├── shared/
@@ -95,13 +97,16 @@ The sign-in page loads no layout, no TanStack Query and no toasts.
 Put every page that uses a query in `src/routes/_admin`.
 Only `AdminLayout` provides TanStack Query.
 
-`document.tsx` shows a skeleton before React starts.
-It must run no hook, because the build renders it without the language provider.
+The build renders `src/app/Document.tsx` into `dist/client/index.html`, and the app has no HTML file.
+The hosts serve `dist/client`.
+The build also writes `dist/server`, which nothing serves.
+The page shows a skeleton before React starts.
+Everything else renders inside `ClientOnly`, because the session and the language are in `localStorage`.
+The skeleton must run no hook, because the build renders it without the language provider.
+The build renders the page at `/admin-login`, so the page preloads the sign-in chunks only.
 `public/session.js` runs before the first paint and hides the skeleton when no session exists.
-It is a file and not an inline script.
 The hosts send no Content-Security-Policy today.
-`script-src 'self' https://accounts.google.com` allows the scripts of the page.
-The Google button and the fonts need more directives, and we tested only `script-src`.
+Start adds inline scripts to the page, so a policy with `script-src 'self'` needs their hashes.
 Its name has no hash, and `nginx.conf` and `render.yaml` send `no-cache` for it.
 The browser then checks it again on each page load, and that request blocks the first paint.
 A chunk that fails to load reloads the page once, because a new deploy replaces the chunks.

@@ -1,11 +1,13 @@
 import { createMemoryHistory, createRouter, lazyRouteComponent } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { router } from "./router";
+import { getRouter } from "./router";
+
+const { options } = getRouter();
 
 const open = async (path: string, signedIn = true) => {
   if (signedIn) localStorage.setItem("admin_token", "token");
   const opened = createRouter({
-    ...router.options,
+    ...options,
     isServer: false,
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -95,7 +97,7 @@ describe("search", () => {
   });
 
   it("drops an empty value from a link", () => {
-    const { stringifySearch } = router.options;
+    const { stringifySearch } = options;
     expect(stringifySearch?.({ q: "", page: undefined, size: null })).toBe("");
     expect(stringifySearch?.({ q: "1.50" })).toBe("?q=1.50");
   });

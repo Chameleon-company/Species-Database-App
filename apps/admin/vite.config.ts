@@ -1,30 +1,19 @@
 import { resolve } from "node:path";
-import { createElement, type ComponentType } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { tsxDocument } from "@sda/tsx-document/tsx-document";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { tanstackRouter } from "@tanstack/router-plugin/vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 
 export default defineConfig({
   envDir: "../..",
   plugins: [
-    tsxDocument({
-      file: resolve(import.meta.dirname, "document.tsx"),
-      jsxImportSource: "react",
-      render: (document) => renderToStaticMarkup(createElement(document as ComponentType)),
+    tanstackStart({
+      spa: { enabled: true, maskPath: "/admin-login", prerender: { outputPath: "/index.html" } },
+      router: { routeFileIgnorePattern: ".test." },
     }),
-    tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),
     tailwindcss(),
   ],
-  build: {
-    modulePreload: { polyfill: false },
-    rolldownOptions: {
-      output: { codeSplitting: { groups: [{ name: "initial", tags: ["$initial"] }] } },
-    },
-  },
   resolve: {
     alias: {
       "@": resolve(import.meta.dirname, "./src"),

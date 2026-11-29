@@ -1,5 +1,6 @@
 import { createRouter } from "@tanstack/react-router";
 import PageFailed from "./app/PageFailed";
+import { hashPath } from "./app/hashPath";
 import PageSkeleton from "./shared/ui/PageSkeleton";
 import { routeTree } from "./routeTree.gen";
 
@@ -14,19 +15,24 @@ const stringifySearch = (search: Record<string, unknown>) => {
   return query && `?${query}`;
 };
 
-export const router = createRouter({
-  routeTree,
-  parseSearch,
-  stringifySearch,
-  defaultPendingComponent: PageSkeleton,
-  defaultPendingMs: 0,
-  defaultPendingMinMs: 0,
-  defaultErrorComponent: PageFailed,
-  defaultRemountDeps: ({ params }) => params,
-});
+/** Start calls this once in the browser. It opens the path of an old hash link before the first match. */
+export function getRouter() {
+  const path = typeof window === "undefined" ? undefined : hashPath(window.location.hash ?? "");
+  if (path) window.history.replaceState(null, "", path);
+  return createRouter({
+    routeTree,
+    parseSearch,
+    stringifySearch,
+    defaultPendingComponent: PageSkeleton,
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
+    defaultErrorComponent: PageFailed,
+    defaultRemountDeps: ({ params }) => params,
+  });
+}
 
 declare module "@tanstack/react-router" {
   interface Register {
-    router: typeof router;
+    router: ReturnType<typeof getRouter>;
   }
 }

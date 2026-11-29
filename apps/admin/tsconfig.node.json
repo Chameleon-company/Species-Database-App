@@ -12,7 +12,6 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
-    "jsx": "react-jsx",
     "noEmit": true,
 
     /* Linting */
@@ -23,5 +22,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["vite.config.ts", "document.tsx", "build.test.ts"]
+  "include": ["vite.config.ts", "build.test.ts"]
 }
