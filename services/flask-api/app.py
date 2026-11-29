@@ -594,13 +594,6 @@ def upload_species_file():
 
         result = asyncio.run(process_file(temp_path))
 
-        if result["rows_inserted"] > 0 or result["english_only"]:
-            log_change(
-                "species",
-                None,
-                f"BULK_INSERT ({result['rows_inserted']} rows)"
-            )
-
         if result["error"]:
             return jsonify({
                 "error": result["error"],
@@ -774,22 +767,9 @@ def create_species():
         
         if not data2.data:
             raise Exception('DB2 failed: No data returned')
-        
-        rollback_id_tetum = data2.data[0]['species_id']
+
         print("Upload to Tetum database successful")
-        
-        try:
-            log_change("species", rollback_id, "CREATE")
-        except Exception as log_change_error:
-            print(f"Change log error, rolling back uploads: {str(log_change_error)}")
-            try:
-                supabase.table('species_en').delete().eq('species_id', rollback_id).execute()
-                supabase.table('species_tet').delete().eq('species_id', rollback_id_tetum).execute()
-            except Exception as rollback_error:
-                print(f"Rollback failed: {str(rollback_error)}")
-                return jsonify({"error": f"ROLLBACK ERROR AFTER CHANGE LOG ERROR, DATABASES MAY NOT BE IN SYNC WITH EACH OTHER AND CHANGE LOG!!!! {str(rollback_error)}"}), 500
-            return jsonify({"error": f"Error occured when updating change log: {str(log_change_error)}"}), 500
-        
+
         return jsonify("Created"), 200
 
     except Exception as e:
@@ -900,9 +880,6 @@ def update_species(species_id):
         .update(tet_update)\
         .eq("species_id", species_id)\
         .execute()
-    
-    #row based change logged
-    log_change("species", species_id, "UPDATE")
 
     return jsonify({
         "status": "updated",
@@ -915,7 +892,7 @@ def delete_species(species_id):
     DELETE SPECIES
 
     -delete species from species_tet, then species_en, so a failure between the two never leaves a Tetum row without its English row
-    -logs one row deletion for incremental sync
+    -database triggers log the deletion for sync
     """
 
     admin_id, err = get_admin_user(supabase)
@@ -923,8 +900,6 @@ def delete_species(species_id):
         return jsonify({"error": err[0]}), err[1]
     supabase.table("species_tet").delete().eq("species_id", species_id).execute()
     supabase.table("species_en").delete().eq("species_id", species_id).execute()
-
-    log_change("species", species_id, "DELETE")
 
     return jsonify({"status": "deleted"}), 200
 
@@ -967,8 +942,6 @@ def update_species_english(species_id):
         .update(english_update)\
         .eq("species_id", species_id)\
         .execute()
-    
-    log_change("species", species_id, "UPDATE")
 
     return jsonify({"status": "english updated"}), 200
 
@@ -1010,8 +983,6 @@ def update_species_tet(species_id):
         .update(tet_update)\
         .eq("species_id", species_id)\
         .execute()
-    
-    log_change("species", species_id, "UPDATE")
 
     return jsonify({"status": "tetum updated"}), 200
 
@@ -1224,12 +1195,6 @@ def create_user():
 
     created = data_list[0]
 
-    # Log change, but don't fail the request if logging fails
-    try:
-        log_change("users", created.get("user_id"), "CREATE")
-    except Exception:
-        app.logger.exception("Failed to write changelog entry for new user")
-
     return jsonify(created), 201
 
 @app.route("/api/users", methods=["GET"])
@@ -1281,8 +1246,6 @@ def update_user(user_id):
         .eq("user_id", user_id) \
         .execute()
 
-    log_change("users", user_id, "UPDATE")
-
     return jsonify(res.data), 200
 
 @app.route("/api/users/<int:user_id>", methods=["DELETE"])
@@ -1296,26 +1259,7 @@ def delete_user(user_id):
         .eq("user_id", user_id) \
         .execute()
 
-    log_change("users", user_id, "DELETE")
-
     return jsonify({"status": "deleted"}), 200
-
-def log_change(entity_type, entity_id, operation):
-    supabase.table("changelog").insert({
-        "entity_type": entity_type,
-        "entity_id": entity_id,
-        "operation": operation,
-        "version": get_next_version()
-    }).execute()
-
-def get_next_version():
-    res = supabase.table("changelog") \
-        .select("version") \
-        .order("version", desc=True) \
-        .limit(1) \
-        .execute()
-
-    return (res.data[0]["version"] + 1) if res.data else 1
 
 
 @app.before_request

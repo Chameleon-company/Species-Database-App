@@ -192,6 +192,43 @@ To roll back anyway, first delete that pair from `species_tet_s07_backup`, so th
 It is in `TableSchema.sql` for that reason.
 Drop it with a later migration once the owner no longer needs the rollback.
 
+## Applying 004
+
+004 adds triggers that write the changelog.
+Every change to `species_en`, `species_tet` or `media` then reaches phones, including an edit in the dashboard or by a script.
+
+Apply 003 first.
+Apply 004 before you deploy the API that stops writing the changelog.
+In the other order, a change made in between never reaches phones.
+While the old API runs, it adds its own changelog row as well.
+The extra row only causes an extra sync.
+
+Steps:
+
+1. Run the 004 file in the SQL editor.
+2. Check that this query returns 6:
+   `select count(*) from pg_trigger where not tgisinternal and tgname like '%\_sync\_%';`
+3. Note the highest changelog version:
+   `select max(version) from public.changelog;`
+4. Change one species field in the admin.
+5. Run the query in step 3 again.
+   The version must be higher.
+6. Deploy the API from this branch.
+
+What changes for phones:
+
+- Deleting a species that has media makes them load the full bundle, because the media rows go with it.
+- A bulk import writes one row for each record.
+  More than 20 changed species still ask for the full bundle.
+- A save that changes nothing no longer raises the version.
+- Changes to users no longer raise the version.
+
+Write no changelog rows from application code after 004.
+A script that must force a full bundle needs no extra row, because every media change already does that.
+
+To roll back, deploy the API that writes the changelog first, then run the 004 rollback.
+The changelog rows stay.
+
 ## Migration log
 
 | # | Description | Applied to dev | Applied to shared/prod |
@@ -199,6 +236,7 @@ Drop it with a later migration once the owner no longer needs the rollback.
 | 001 | Add `species_en.definition`, `species_tet.definition`, `media.storage_version` | 2026-11-13, in the rebuild from `TableSchema.sql` | 2026-11-12 |
 | 002 | Enable RLS on every public table and revoke `anon` and `authenticated` access in `public` | 2026-11-14 | not yet |
 | 003 | Merge the orphan `species_tet` rows and require an English row for each Tetum row | 2026-11-14. Dev rolled back an earlier draft of 003 first | not yet |
+| 004 | Record species and media changes in `changelog` with triggers | not yet | not yet |
 
 Snapshot matches with prod, newest last.
 Add a line each time you match `TableSchema.sql` to prod again.

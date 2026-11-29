@@ -87,19 +87,12 @@ def db():
 
 
 @pytest.fixture
-def changes(monkeypatch):
-    logged = []
+def as_admin(monkeypatch):
     monkeypatch.setattr(media, "get_admin_user", lambda supabase: ("admin-1", None))
-    monkeypatch.setattr(
-        media,
-        "log_change",
-        lambda supabase, entity, entity_id, op: logged.append((entity, entity_id, op)),
-    )
-    return logged
 
 
 @pytest.fixture
-def client(db, changes):
+def client(db, as_admin):
     app = Flask(__name__)
     app.config["TESTING"] = True
     media.register_media_routes(app, db, PUBLIC_STORAGE)
@@ -131,7 +124,7 @@ def upload(client, data, filename="upload.bin", media_type="image", species="tec
         ("GIF", "gif", "image/gif"),
     ],
 )
-def test_image_is_stored_and_registered(client, db, changes, image_format, extension, content_type):
+def test_image_is_stored_and_registered(client, db, image_format, extension, content_type):
     data = create_image(image_format)
 
     response = upload(client, data, filename="photo.txt")
@@ -156,7 +149,6 @@ def test_image_is_stored_and_registered(client, db, changes, image_format, exten
         "alt_text": "Teak leaves",
         "storage_version": 1,
     }]
-    assert changes == [("media", 101, "CREATE")]
 
 
 @pytest.mark.parametrize(
@@ -196,13 +188,12 @@ def test_two_uploads_never_share_a_path(client, db):
         (create_image(), "video", 415),
     ],
 )
-def test_wrong_content_is_rejected(client, db, changes, data, media_type, status_code):
+def test_wrong_content_is_rejected(client, db, data, media_type, status_code):
     response = upload(client, data, filename="photo.jpg", media_type=media_type)
 
     assert response.status_code == status_code
     assert db.uploads == []
     assert db.inserted == []
-    assert changes == []
 
 
 def test_image_over_byte_limit_returns_413(client, db, monkeypatch):
@@ -259,24 +250,22 @@ def test_non_admin_is_refused(client, db, monkeypatch):
     assert db.uploads == []
 
 
-def test_storage_failure_returns_502_without_a_media_row(client, db, changes):
+def test_storage_failure_returns_502_without_a_media_row(client, db):
     db.fail_upload = True
 
     response = upload(client, create_image())
 
     assert response.status_code == 502
     assert db.inserted == []
-    assert changes == []
 
 
-def test_failed_insert_removes_the_stored_file(client, db, changes):
+def test_failed_insert_removes_the_stored_file(client, db):
     db.fail_insert = True
 
     with pytest.raises(RuntimeError):
         upload(client, create_image())
 
     assert db.removed == [("species_images", [db.uploads[0][1]])]
-    assert changes == []
 
 
 def test_upload_stores_the_url_from_the_public_storage(client, db):
