@@ -6,8 +6,9 @@ import { Button } from "@sda/ui/components/button";
 import { Input } from "@sda/ui/components/input";
 import logo from "../../assets/logo.png";
 import LanguageSwitch from "../../shared/ui/LanguageSwitch";
+import type { MessageKey } from "@sda/i18n/translate";
 import { useLanguage } from "../../useLanguage";
-import { LoginRejectedError, useGoogleLogin, usePasswordLogin } from "./api";
+import { googleLogin, LoginRejectedError, passwordLogin } from "./api";
 import { clickGoogleButton, mountGoogleButtonWhenReady } from "./googleIdentity";
 
 function GoogleMark() {
@@ -26,39 +27,39 @@ const fieldClass = "h-12 rounded-lg border-0 bg-card px-3.5 text-sm shadow-sm pl
 export default function LoginPage() {
   const { t } = useLanguage();
   const navigate = useNavigate();
-  const passwordLogin = usePasswordLogin();
-  const googleLogin = useGoogleLogin();
   const googleRef = useRef<HTMLDivElement>(null);
 
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pending = passwordLogin.isPending || googleLogin.isPending;
+  const [pending, setPending] = useState<"password" | "google" | null>(null);
 
-  const onGoogleCredential = useEffectEvent((idToken: string) => {
+  const signIn = async (method: "password" | "google", login: () => Promise<void>, errorKey: (error: unknown) => MessageKey) => {
     setError(null);
-    googleLogin.mutate(idToken, {
-      onSuccess: () => navigate("/"),
-      onError: () => setError(t("googleLoginFailed")),
-    });
-  });
+    setPending(method);
+    try {
+      await login();
+      void navigate("/");
+    } catch (error) {
+      setError(t(errorKey(error)));
+      setPending(null);
+    }
+  };
+
+  const onGoogleCredential = useEffectEvent((idToken: string) =>
+    signIn("google", () => googleLogin(idToken), () => "googleLoginFailed")
+  );
 
   useEffect(() => {
     if (!googleRef.current) return;
     return mountGoogleButtonWhenReady(googleRef.current, onGoogleCredential);
   }, []);
 
-  const submit = () => {
-    setError(null);
-    passwordLogin.mutate(
-      { name, password },
-      {
-        onSuccess: () => navigate("/"),
-        onError: (err) => setError(t(err instanceof LoginRejectedError ? "adminLoginFailed" : "somethingWentWrong")),
-      }
+  const submit = () =>
+    signIn("password", () => passwordLogin({ name, password }), (error) =>
+      error instanceof LoginRejectedError ? "adminLoginFailed" : "somethingWentWrong"
     );
-  };
 
   return (
     <div className="flex min-h-svh items-center justify-center bg-background p-4">
@@ -82,7 +83,7 @@ export default function LoginPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              submit();
+              void submit();
             }}
             className="flex flex-col gap-3.5"
           >
@@ -113,8 +114,8 @@ export default function LoginPage() {
                 {showPassword ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
               </button>
             </div>
-            <Button type="submit" disabled={pending} className="mt-1 h-12 w-full tracking-[0.08em] uppercase">
-              {passwordLogin.isPending ? t("loggingIn") : t("login")}
+            <Button type="submit" disabled={pending !== null} className="mt-1 h-12 w-full tracking-[0.08em] uppercase">
+              {pending === "password" ? t("loggingIn") : t("login")}
             </Button>
           </form>
 
@@ -128,7 +129,7 @@ export default function LoginPage() {
             type="button"
             variant="outline"
             onClick={() => clickGoogleButton(googleRef.current)}
-            disabled={pending}
+            disabled={pending !== null}
             className="h-12 w-full gap-2.5 border-0 bg-card text-sm text-body shadow-sm hover:bg-card hover:text-foreground"
           >
             <GoogleMark />
