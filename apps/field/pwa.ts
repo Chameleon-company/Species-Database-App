@@ -40,7 +40,7 @@ const manifest = {
  */
 const filePath = /^[^?]*\./;
 
-/** Precaches HTML, JS and CSS only. A new service worker waits until the page tells it to activate. */
+/** Precaches the manifest and the HTML, JS and CSS only. A new service worker waits until the page tells it to activate. */
 export const pwaOptions: Partial<VitePWAOptions> = {
   registerType: "prompt",
   injectRegister: false,

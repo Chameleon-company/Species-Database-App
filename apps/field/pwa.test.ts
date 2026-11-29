@@ -136,7 +136,8 @@ describe("production build", () => {
     });
     const page = readFileSync(join(outDir, "index.html"), "utf8");
     expect(page).toContain('<link rel="manifest" href="/manifest.webmanifest">');
-    for (const id of ["app", "update"]) expect(page).toContain(`<div id="${id}"`);
+    expect(page).toContain('<div id="app" tabindex="-1" style="outline:none;">');
+    expect(page).toContain('<div id="update" role="status" aria-atomic="false">');
     expect(page).toContain(`<meta name="theme-color" content="${manifest.theme_color}"/>`);
   });
 
