@@ -1,6 +1,6 @@
 import { Suspense, useEffect, type CSSProperties } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { SidebarInset, SidebarProvider } from "@sda/ui/components/sidebar";
 import { onSessionEnd } from "../../shared/api/adminSession";
 import PageSkeleton from "../../shared/ui/PageSkeleton";
@@ -25,15 +25,13 @@ function Page() {
 
 function Layout() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-
   useEffect(
     () =>
       onSessionEnd(() => {
         queryClient.clear();
         void navigate("/admin-login", { replace: true });
       }),
-    [navigate, queryClient]
+    [navigate]
   );
 
   return (

@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { matchPath } from "react-router-dom";
+import { matchRoutes } from "react-router-dom";
 import { hasAdminSession } from "../shared/api/adminSession";
 
 type LoadPage = () => Promise<{ default: ComponentType }>;
@@ -7,8 +7,8 @@ type LoadPage = () => Promise<{ default: ComponentType }>;
 export const loadLoginPage: LoadPage = () => import("../features/auth/LoginPage");
 export const loadAdminLayout: LoadPage = () => import("./layout/AdminLayout");
 
-/** Pages inside `AdminLayout`. `matchPath` picks the first match, so a fixed path comes before a parameter path. */
-export const PAGES: readonly { path: string; load: LoadPage }[] = [
+/** Pages inside `AdminLayout`. The router ranks the paths, so their order does not matter. */
+export const PAGES: { path: string; load: LoadPage }[] = [
   { path: "/", load: () => import("../features/home/HomePage") },
   { path: "/species", load: () => import("../features/species/SpeciesListPage") },
   { path: "/species/new", load: () => import("../features/species/SpeciesFormPage") },
@@ -20,13 +20,21 @@ export const PAGES: readonly { path: string; load: LoadPage }[] = [
   { path: "/audit", load: () => import("../features/audit/AuditPage") },
 ];
 
+const start = (load: LoadPage) => void load().catch(() => undefined);
+
 /**
- * Starts every import the current URL needs, so the layout and its page load in parallel.
- * A failed import is ignored here: `lazy` runs the same import and reports the failure.
+ * Starts the imports for a page and its layout, so both load in parallel. A path that no page has
+ * loads the page that the router redirects it to. A failed import is ignored here: `lazy` runs the
+ * same import and reports the failure.
  */
+export function preloadPage(path: string): void {
+  const pathname = path.split(/[?#]/)[0] || "/";
+  start(loadAdminLayout);
+  start((matchRoutes(PAGES, pathname)?.[0].route ?? PAGES[0]).load);
+}
+
+/** Starts the imports for the current URL: the page with a session, the sign-in page without one. */
 export function preloadCurrentPage(): void {
-  const path = window.location.hash.replace(/^#/, "") || "/";
-  const page = PAGES.find((candidate) => matchPath(candidate.path, path.split("?")[0]));
-  const loads = hasAdminSession() ? [loadAdminLayout, page?.load] : [loadLoginPage];
-  for (const load of loads) load?.().catch(() => undefined);
+  if (hasAdminSession()) preloadPage(window.location.hash.slice(1));
+  else start(loadLoginPage);
 }

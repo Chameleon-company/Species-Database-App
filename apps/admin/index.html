@@ -22,7 +22,7 @@
         </div>
       </div>
     </div>
-    <script>if (!localStorage.getItem("admin_token")) document.getElementById("page-skeleton").hidden = true;</script>
+    <script>if (!localStorage.getItem("admin_token")?.trim()) document.getElementById("page-skeleton").hidden = true;</script>
     <script type="module" src="/src/main.tsx"></script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
   </body>

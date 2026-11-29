@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from "@sda/ui/components/alert";
 import { Button } from "@sda/ui/components/button";
 import { Input } from "@sda/ui/components/input";
 import logo from "../../assets/logo.png";
+import { preloadPage } from "../../app/pages";
 import LanguageSwitch from "../../shared/ui/LanguageSwitch";
 import type { MessageKey } from "@sda/i18n/translate";
 import { useLanguage } from "../../useLanguage";
@@ -28,6 +29,7 @@ export default function LoginPage() {
   const { t } = useLanguage();
   const navigate = useNavigate();
   const googleRef = useRef<HTMLDivElement>(null);
+  const signingIn = useRef(false);
 
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -36,15 +38,18 @@ export default function LoginPage() {
   const [pending, setPending] = useState<"password" | "google" | null>(null);
 
   const signIn = async (method: "password" | "google", login: () => Promise<void>, errorKey: (error: unknown) => MessageKey) => {
-    if (pending !== null) return;
+    if (signingIn.current) return;
+    signingIn.current = true;
     setError(null);
     setPending(method);
     try {
       await login();
+      preloadPage("/");
       void navigate("/");
     } catch (error) {
       setError(t(errorKey(error)));
       setPending(null);
+      signingIn.current = false;
     }
   };
 

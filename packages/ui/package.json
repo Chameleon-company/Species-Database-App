@@ -15,14 +15,14 @@
     "./hooks/*": "./src/hooks/*.ts"
   },
   "scripts": {
-    "gen:cn": "cn build --full --no-css --config cn.config.mjs --out src/lib/cn-tables.ts && oxfmt src/lib/cn-tables.ts",
+    "gen:cn": "cn build --full --no-css --config cn.config.mjs --out src/lib/cn-tables.ts",
     "typecheck": "tsc --noEmit",
     "build": "pnpm run typecheck"
   },
   "dependencies": {
     "@tanstack/react-table": "^9.3.1",
     "class-variance-authority": "^0.7.1",
-    "cn": "^0.5.2",
+    "cn": "0.5.2",
     "lucide-react": "^1.72.0",
     "radix-ui": "^1.8.1",
     "sonner": "^2.0.8",

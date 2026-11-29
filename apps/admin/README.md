@@ -73,8 +73,21 @@ The CLI writes the component into `packages/ui/src/components`.
 After that, change its `import { cn } from "cn"` line to `import { cn } from "#lib/utils"`.
 Then run `pnpm format` from the repository root, so Oxfmt formats the new file.
 The `cn` in `#lib/utils` knows the theme's custom font sizes.
-`packages/ui/cn.config.mjs` lists them.
-After a change there, run `pnpm --filter @sda/ui gen:cn`, which regenerates `packages/ui/src/lib/cn-tables.ts`.
+`packages/ui/cn.config.mjs` reads them from `globals.css`.
+After a change to them, or after an upgrade of `cn`, run `pnpm --filter @sda/ui gen:cn`.
+It regenerates `packages/ui/src/lib/cn-tables.ts`, and CI fails when that file is stale.
+
+## Pages and chunks
+
+Each page is its own JavaScript chunk.
+To add a page, add its path and `import()` to `PAGES` in `src/app/pages.ts`.
+The sign-in page loads no layout, no TanStack Query and no toasts.
+`QueryClientProvider` is in `AdminLayout`, so a page outside `AdminLayout` cannot use a query.
+
+`index.html` shows a skeleton before React starts, and `PageSkeleton` reuses that markup.
+A chunk that fails to load shows a retry, which reloads the page.
+The host must send `Cache-Control: no-cache` or `max-age=0` for `index.html`.
+A cached `index.html` would name chunks that a deploy removed.
 
 ## Local environment
 
