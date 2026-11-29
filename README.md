@@ -318,6 +318,9 @@ Local URLs:
 The field app in `apps/field` is the Preact rebuild of the field app.
 Production and the Android app still use `apps/field-legacy`.
 `render.yaml` does not deploy `apps/field`.
+`apps/field` has no HTML file and no CSS file.
+`packages/tsx-document` renders `index.html` from `apps/field/document.tsx`.
+The styles are typed objects in `apps/field/src/styles.ts`.
 The `apps/field` build fails when its first load is over 50 KiB gzip.
 The budget is in `apps/field/vite.config.ts`.
 The production build also makes the app installable and registers a service worker.

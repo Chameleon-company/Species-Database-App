@@ -9,18 +9,21 @@ type Options = {
 
 /**
  * Renders `index.html` from the default export of `file`. The build and the dev server read it as
- * the entry page. Throws when the output has no head, no body or no module script.
+ * the entry page. Throws when the output has no head, no body or no module script. The dev server
+ * reloads the page when `file` or a module it imports changes.
  */
 export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin {
   let config: ResolvedConfig;
   let id = "";
+  const watched = new Set([normalizePath(file)]);
   const html = async () => {
-    const { module } = await runnerImport<{ default: () => unknown }>(file, {
+    const { module, dependencies } = await runnerImport<{ default: () => unknown }>(file, {
       configFile: false,
       root: config.root,
       resolve: { alias: config.resolve.alias },
       oxc: { jsx: { runtime: "automatic", importSource: jsxImportSource } },
     });
+    for (const dependency of dependencies) watched.add(normalizePath(dependency));
     const output = `<!doctype html>${render(module.default)}`;
     for (const part of ["<head", "<body", 'type="module"'])
       if (!output.includes(part)) throw new Error(`${file} rendered a page with no ${part}`);
@@ -29,7 +32,7 @@ export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin 
   return {
     name: "tsx-document",
     enforce: "pre",
-    config: () => ({ optimizeDeps: { entries: ["src/**/*.{ts,tsx}"] } }),
+    config: () => ({ optimizeDeps: { entries: ["src/**/*.{ts,tsx}", "!**/*.test.*"] } }),
     configResolved(resolved) {
       config = resolved;
       id = normalizePath(resolve(resolved.root, "index.html"));
@@ -40,13 +43,18 @@ export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin 
     configureServer(server) {
       server.watcher.add(file);
       server.watcher.on("change", (path) => {
-        if (normalizePath(path) === normalizePath(file)) server.ws.send({ type: "full-reload" });
+        if (watched.has(normalizePath(path))) server.ws.send({ type: "full-reload" });
       });
       return () => {
         server.middlewares.use(async (req, res, next) => {
-          if (req.method !== "GET" && req.method !== "HEAD") return next();
+          const isPage = req.url?.split("?")[0] === "/index.html";
+          if (!isPage || req.headers["sec-fetch-dest"] === "script") return next();
           try {
-            const page = await server.transformIndexHtml(req.originalUrl ?? "/", await html());
+            const page = await server.transformIndexHtml(
+              "/index.html",
+              await html(),
+              req.originalUrl,
+            );
             res.setHeader("content-type", "text/html");
             res.end(page);
           } catch (error) {

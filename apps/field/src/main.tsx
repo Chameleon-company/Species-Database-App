@@ -6,12 +6,21 @@ import { startUpdates } from "./updates.ts";
 const root = document.getElementById("app");
 if (root) render(<App />, root);
 
-/** Registers the service worker and checks for a new version when the app comes back or online. */
-async function setUpUpdates(promptRoot: Element) {
-  const close = () => render(null, promptRoot);
+/**
+ * Registers the service worker and checks for a new version when the app comes back or online.
+ * Close moves focus to `focusTarget` before it removes the prompt.
+ */
+async function setUpUpdates(promptRoot: Element, focusTarget: HTMLElement | null) {
+  const close = () => {
+    focusTarget?.focus({ preventScroll: true });
+    render(null, promptRoot);
+  };
+  const show = (pending: boolean, onUpdate: () => void) =>
+    render(<UpdatePrompt pending={pending} onUpdate={onUpdate} onClose={close} />, promptRoot);
   const checkForUpdate = await startUpdates({
     serviceWorker: navigator.serviceWorker,
-    prompt: (accept) => render(<UpdatePrompt onUpdate={accept} onClose={close} />, promptRoot),
+    prompt: (accept) => show(false, accept),
+    activating: () => show(true, () => undefined),
     reload: () => window.location.reload(),
   });
   const check = () => {
@@ -25,7 +34,7 @@ async function setUpUpdates(promptRoot: Element) {
 const promptRoot = document.getElementById("update");
 if (import.meta.env.PROD && promptRoot && "serviceWorker" in navigator) {
   const start = () =>
-    void setUpUpdates(promptRoot).catch((error: unknown) =>
+    void setUpUpdates(promptRoot, root).catch((error: unknown) =>
       console.error("Service worker registration failed", error),
     );
   if (document.readyState === "complete") start();

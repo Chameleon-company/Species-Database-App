@@ -33,6 +33,8 @@ It then checks for a new version.
 A new service worker waits until the user taps Update in the prompt.
 The page reloads only after that tap.
 Close hides the prompt until the app next becomes visible or comes online.
+Close moves focus to the page.
+After the tap on Update, both buttons do nothing until the page reloads.
 Another open tab keeps its prompt.
 That tab also keeps working until the user taps Update in it.
 This works because the app has no lazy chunks.
@@ -41,3 +43,7 @@ This works because the app has no lazy chunks.
 
 The service worker precaches HTML, JS and CSS files only.
 It caches no API data, photos or videos.
+An offline page load of any route gets `index.html` from the precache.
+A path with a dot names a file.
+The service worker never answers a missing file with `index.html`, because that is HTML with status 200.
+For this reason, a route param never has a dot.
