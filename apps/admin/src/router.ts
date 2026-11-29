@@ -8,7 +8,7 @@ const parseSearch = (search: string) => Object.fromEntries(new URLSearchParams(s
 
 const stringifySearch = (search: Record<string, unknown>) => {
   const values = Object.entries(search)
-    .filter(([, value]) => value !== undefined && value !== "")
+    .filter(([, value]) => value !== undefined)
     .map(([key, value]) => [key, String(value)]);
   const query = new URLSearchParams(values).toString();
   return query && `?${query}`;

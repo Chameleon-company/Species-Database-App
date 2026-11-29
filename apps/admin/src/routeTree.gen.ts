@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as SplatRouteImport } from './routes/$'
 import { Route as AdminRouteImport } from './routes/_admin'
 import { Route as AdminLoginRouteImport } from './routes/admin-login'
 import { Route as AdminIndexRouteImport } from './routes/_admin/index'
@@ -21,6 +22,11 @@ import { Route as AdminSpeciesIdRouteImport } from './routes/_admin/species.$id'
 import { Route as AdminSpeciesImportRouteImport } from './routes/_admin/species.import'
 import { Route as AdminSpeciesNewRouteImport } from './routes/_admin/species.new'
 
+const SplatRoute = SplatRouteImport.update({
+  id: '/$',
+  path: '/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminRoute = AdminRouteImport.update({
   id: '/_admin',
   getParentRoute: () => rootRouteImport,
@@ -77,6 +83,7 @@ const AdminSpeciesNewRoute = AdminSpeciesNewRouteImport.update({
 } as any)
 
 export interface FileRoutesByFullPath {
+  '/$': typeof SplatRoute
   '/': typeof AdminIndexRoute
   '/admin-login': typeof AdminLoginRoute
   '/analytics': typeof AdminAnalyticsRoute
@@ -89,6 +96,7 @@ export interface FileRoutesByFullPath {
   '/species/': typeof AdminSpeciesIndexRoute
 }
 export interface FileRoutesByTo {
+  '/$': typeof SplatRoute
   '/admin-login': typeof AdminLoginRoute
   '/analytics': typeof AdminAnalyticsRoute
   '/audit': typeof AdminAuditRoute
@@ -102,6 +110,7 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/$': typeof SplatRoute
   '/_admin': typeof AdminRouteWithChildren
   '/admin-login': typeof AdminLoginRoute
   '/_admin/analytics': typeof AdminAnalyticsRoute
@@ -117,6 +126,7 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
+    | '/$'
     | '/'
     | '/admin-login'
     | '/analytics'
@@ -129,6 +139,7 @@ export interface FileRouteTypes {
     | '/species/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/$'
     | '/admin-login'
     | '/analytics'
     | '/audit'
@@ -141,6 +152,7 @@ export interface FileRouteTypes {
     | '/species'
   id:
     | '__root__'
+    | '/$'
     | '/_admin'
     | '/admin-login'
     | '/_admin/analytics'
@@ -155,12 +167,20 @@ export interface FileRouteTypes {
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  SplatRoute: typeof SplatRoute
   AdminRoute: typeof AdminRouteWithChildren
   AdminLoginRoute: typeof AdminLoginRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/$': {
+      id: '/$'
+      path: '/$'
+      fullPath: '/$'
+      preLoaderRoute: typeof SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_admin': {
       id: '/_admin'
       path: ''
@@ -268,6 +288,7 @@ const AdminRouteChildren: AdminRouteChildren = {
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
+  SplatRoute: SplatRoute,
   AdminRoute: AdminRouteWithChildren,
   AdminLoginRoute: AdminLoginRoute,
 }

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Eye, EyeOff } from "lucide-react";
 import { Alert, AlertDescription } from "@sda/ui/components/alert";
 import { Button } from "@sda/ui/components/button";
@@ -27,6 +27,7 @@ const fieldClass = "h-12 rounded-lg border-0 bg-card px-3.5 text-sm shadow-sm pl
 export default function LoginPage() {
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const router = useRouter();
   const googleRef = useRef<HTMLDivElement>(null);
   const signingIn = useRef(false);
 
@@ -43,6 +44,7 @@ export default function LoginPage() {
     setPending(method);
     try {
       await login();
+      await router.preloadRoute({ to: "/" }).catch(() => undefined);
       void navigate({ to: "/" });
     } catch (error) {
       setError(t(errorKey(error)));

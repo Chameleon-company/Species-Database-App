@@ -1,4 +1,4 @@
-import { createMemoryHistory, createRouter } from "@tanstack/react-router";
+import { createMemoryHistory, createRouter, lazyRouteComponent } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { router } from "./router";
 
@@ -35,6 +35,47 @@ describe("old hash links", () => {
 
   it.each(["/#//evil.example/x", "/#/\\evil.example"])("%s stays on this site", async (link) => {
     expect(await open(link)).toMatch(/^\/#/);
+  });
+
+  it.each(["/#/%09/evil.example", "/#/%0A/evil.example"])("%s opens the home page", async (link) => {
+    expect(await open(link)).toBe("/");
+  });
+});
+
+describe("unknown paths", () => {
+  it.each(["/nope", "/species/5/x", "/#/removed"])("%s opens the home page", async (path) => {
+    expect(await open(path)).toBe("/");
+  });
+
+  it("asks for a session first", async () => {
+    expect(await open("/nope", false)).toBe("/admin-login");
+  });
+});
+
+describe("a missing chunk", () => {
+  it("reloads the document once", async () => {
+    const reload = vi.fn<() => void>();
+    const stored = new Map<string, string>();
+    vi.stubGlobal("window", { location: { reload } });
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    });
+    const missing = new TypeError("Failed to fetch dynamically imported module: /assets/users-1.js");
+    const open = async () => {
+      const page = lazyRouteComponent(() => Promise.reject(missing)) as ((props: object) => unknown) & {
+        preload: () => Promise<void>;
+      };
+      await page.preload();
+      try {
+        page({});
+      } catch (thrown) {
+        return { thrown };
+      }
+    };
+    expect((await open())?.thrown).toBeInstanceOf(Promise);
+    expect((await open())?.thrown).toBe(missing);
+    expect(reload).toHaveBeenCalledOnce();
   });
 });
 
