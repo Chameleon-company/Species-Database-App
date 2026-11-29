@@ -14,19 +14,21 @@ const parts = [
 ] as const;
 
 /**
- * Renders `index.html` from the default export of `file`. The build and the dev server read it as
- * the entry page. Throws when the output has no head, no body or no module script. The dev server
- * reloads the page when `file` or a module it imports by path changes, and on any file change
- * while the page does not render. A package import stays as first loaded until a restart.
+ * Renders `index.html` from the default export of `file`.
+ * The build and the dev server read it as the entry page.
+ * Throws when the output has no head, no body or no module script.
+ * The dev server reloads the page when `file` or a module it imports by path changes.
+ * While the latest render fails, a change to any file reloads it.
+ * A package import stays as first loaded until a restart.
  */
 export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin {
   let config: ResolvedConfig;
   let id = "";
   let watch: (files: string[]) => void = () => undefined;
   const watched = new Set([normalizePath(file)]);
+  let latest = 0;
   let broken = false;
-  const html = async () => {
-    broken = true;
+  const page = async () => {
     const { module, dependencies } = await runnerImport<{ default: () => unknown }>(file, {
       configFile: false,
       root: config.root,
@@ -39,8 +41,21 @@ export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin 
     const output = `<!doctype html>${render(module.default)}`;
     for (const [part, pattern] of parts)
       if (!pattern.test(output)) throw new Error(`${file} rendered a page with no ${part}`);
-    broken = false;
     return output;
+  };
+  const html = async () => {
+    const run = ++latest;
+    const settle = (failed: boolean) => {
+      if (run === latest) broken = failed;
+    };
+    try {
+      const output = await page();
+      settle(false);
+      return output;
+    } catch (error) {
+      settle(true);
+      throw error;
+    }
   };
   return {
     name: "tsx-document",
@@ -59,7 +74,7 @@ export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin 
       const reload = (path: string) => {
         if (broken || watched.has(normalizePath(path))) server.ws.send({ type: "full-reload" });
       };
-      server.watcher.on("change", reload).on("add", reload);
+      server.watcher.on("change", reload).on("add", reload).on("unlink", reload);
       return () => {
         server.middlewares.use(async (req, res, next) => {
           const isRead = req.method === "GET" || req.method === "HEAD";

@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, utimesSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { h, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { build, createLogger, createServer, type ViteDevServer } from "vite";
@@ -9,7 +9,9 @@ import { tsxDocument } from "./tsx-document.ts";
 
 const root = join(import.meta.dirname, "../fixture/app");
 
-const renderPreact = (document: () => unknown) => renderToString(h(document as () => VNode, {}));
+type Render = (document: () => unknown) => string;
+
+const renderPreact: Render = (document) => renderToString(h(document as () => VNode, {}));
 
 const options = (file: string, render = renderPreact) => ({
   root,
@@ -81,11 +83,11 @@ describe("dev server", () => {
     rmSync(cacheDir, { recursive: true });
   });
 
-  const start = async (file: string) => {
+  const start = async (file: string, render?: Render) => {
     const customLogger = createLogger("error");
     customLogger.error = (message) => errors.push(message);
     server = await createServer({
-      ...options(file),
+      ...options(file, render),
       cacheDir,
       customLogger,
       server: { host: "127.0.0.1", port: 0 },
@@ -160,11 +162,61 @@ describe("dev server", () => {
     expect(errors.join()).toContain("no module script");
   });
 
-  it("reloads a page that does not render when any file changes", async () => {
-    const { server, get, sent } = await start("broken.tsx");
-    await get("/");
-    server.watcher.emit("add", join(root, "new.ts"));
-    expect(sent).toHaveBeenCalledWith({ type: "full-reload" });
+  it("reloads a page whose import is missing once the file exists", async () => {
+    const dir = mkdtempSync(join(root, "late-"));
+    writeFileSync(
+      join(dir, "page.tsx"),
+      'import { title } from "./late.ts";\nexport default () => title;\n',
+    );
+    try {
+      const { server, get, sent } = await start(relative(root, join(dir, "page.tsx")), (page) =>
+        String(page()),
+      );
+      expect((await get("/")).status).toBe(500);
+      expect(sent).not.toHaveBeenCalledWith({ type: "full-reload" });
+      writeFileSync(
+        join(dir, "late.ts"),
+        'export const title = `<head></head><body><script type="module" src="/src/main.tsx"></script></body>`;\n',
+      );
+      await vi.waitFor(() => expect(sent).toHaveBeenCalledWith({ type: "full-reload" }), 5_000);
+      expect((await get("/")).status).toBe(200);
+      sent.mockClear();
+      server.watcher.emit("change", join(root, "src/counter.tsx"));
+      expect(sent).not.toHaveBeenCalledWith({ type: "full-reload" });
+      rmSync(join(dir, "late.ts"));
+      await vi.waitFor(() => expect(sent).toHaveBeenCalledWith({ type: "full-reload" }), 5_000);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  it("keeps the result of the latest render when an older one finishes after it", async () => {
+    const dir = mkdtempSync(join(root, "late-"));
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    const gates = [slow, Promise.reject(new Error("later render"))];
+    gates[1]?.catch(() => undefined);
+    vi.stubGlobal("gates", gates);
+    writeFileSync(
+      join(dir, "page.tsx"),
+      "await globalThis.gates.shift();\nexport default () => 0;\n",
+    );
+    try {
+      const { server, get, sent } = await start(
+        relative(root, join(dir, "page.tsx")),
+        () => '<head></head><body><script type="module" src="/src/main.tsx"></script></body>',
+      );
+      const older = get("/");
+      await vi.waitFor(() => expect(gates).toHaveLength(1), 5_000);
+      expect((await get("/")).status).toBe(500);
+      release();
+      expect((await older).status).toBe(200);
+      server.watcher.emit("change", join(root, "src/counter.tsx"));
+      expect(sent).toHaveBeenCalledWith({ type: "full-reload" });
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(dir, { recursive: true });
+    }
   });
 
   it.each(["document.tsx", "../title.ts"])("reloads the page when %s changes", async (name) => {
