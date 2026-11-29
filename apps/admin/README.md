@@ -135,4 +135,6 @@ pnpm run dev:admin
 ## Deployment
 
 `render.yaml` in the repository root defines the admin build.
+It sends `no-cache` for the paths `/index.html` and `/session.js`.
+Render does not document whether a header for `/index.html` covers a deep link such as `/species/5`.
 See the Deployment section of the root `README.md`.
