@@ -17,6 +17,12 @@ const origin = "https://field.test";
 
 type Listener = (event: Record<string, unknown>) => void;
 
+class WorkerRequest extends Request {
+  constructor(input: string | Request, init?: RequestInit) {
+    super(typeof input === "string" ? new URL(input, origin) : input, init);
+  }
+}
+
 /** Runs the built `sw.js` in a context with stub worker globals and no network. */
 const runWorker = async () => {
   const listeners = new Map<string, Listener[]>();
@@ -27,10 +33,11 @@ const runWorker = async () => {
     skipWaiting,
     addEventListener: (type: string, listener: Listener) =>
       listeners.set(type, [...(listeners.get(type) ?? []), listener]),
-    caches: { open: () => Promise.reject(new Error("no cache")) },
+    caches: { match: ({ url }: Request) => Promise.resolve(new Response(url)) },
     fetch: () => Promise.reject(new Error("no network")),
+    FetchEvent: class {},
     URL,
-    Request,
+    Request: WorkerRequest,
     Response,
     Headers,
   };
@@ -42,16 +49,17 @@ const runWorker = async () => {
   await new Promise((resolve) => setTimeout(resolve));
   const dispatch = (type: string, event: Record<string, unknown>) =>
     listeners.get(type)?.forEach((listener) => listener(event));
-  const answers = (path: string) => {
-    const respondWith = vi.fn((response: Promise<unknown>) => void response.catch(() => undefined));
+  const answer = async (path: string) => {
+    const responses: Promise<Response>[] = [];
     dispatch("fetch", {
       request: { url: `${origin}${path}`, method: "GET", mode: "navigate" },
-      respondWith,
-      waitUntil: (done: Promise<unknown>) => void done.catch(() => undefined),
+      respondWith: (response: Promise<Response>) => responses.push(response),
+      waitUntil: () => undefined,
     });
-    return respondWith.mock.calls.length === 1;
+    const body = await (await responses[0])?.text();
+    return body && new URL(body).pathname;
   };
-  return { dispatch, answers, skipWaiting };
+  return { dispatch, answer, skipWaiting };
 };
 
 describe("production build", () => {
@@ -114,7 +122,7 @@ describe("production build", () => {
   });
 
   it("answers page paths from the precache and leaves every file path to the network", async () => {
-    const { answers } = await runWorker();
+    const { answer } = await runWorker();
     const pages = ["/", "/index.html", "/species/9", "/species/9?q=a.b", "/a/b/c/"];
     const files = [
       "/icons/icon-192.png",
@@ -123,7 +131,7 @@ describe("production build", () => {
       "/.well-known/assetlinks",
       "/assets/missing.js",
     ];
-    expect(pages.filter((path) => !answers(path))).toEqual([]);
-    expect(files.filter((path) => answers(path))).toEqual([]);
+    expect(await Promise.all(pages.map(answer))).toEqual(pages.map(() => "/index.html"));
+    expect(await Promise.all(files.map(answer))).toEqual(files.map(() => undefined));
   });
 });

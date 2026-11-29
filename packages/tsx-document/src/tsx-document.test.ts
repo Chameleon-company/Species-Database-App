@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { h, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
-import { build, createLogger, createServer, normalizePath, type ViteDevServer } from "vite";
+import { build, createLogger, createServer, type ViteDevServer } from "vite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tsxDocument } from "./tsx-document.ts";
 
@@ -124,6 +124,12 @@ describe("dev server", () => {
     );
   });
 
+  it("does not answer a write with the page", async () => {
+    const { server } = await start("document.tsx");
+    const url = new URL("/index.html", server.resolvedUrls?.local[0]);
+    expect((await fetch(url, { method: "POST" })).status).toBe(404);
+  });
+
   it("answers 500 when the page is broken", async () => {
     const { get } = await start("broken.tsx");
     expect((await get("/")).status).toBe(500);
@@ -131,9 +137,15 @@ describe("dev server", () => {
   });
 
   it.each(["document.tsx", "title.ts"])("reloads the page when %s changes", async (name) => {
-    const { server, get, sent } = await start("document.tsx");
+    const { get, sent } = await start("document.tsx");
     await get("/");
-    server.watcher.emit("change", normalizePath(join(root, name)));
-    expect(sent).toHaveBeenCalledWith({ type: "full-reload" });
+    const now = new Date();
+    await vi.waitFor(
+      () => {
+        utimesSync(join(root, name), now, new Date(now.setSeconds(now.getSeconds() + 1)));
+        expect(sent).toHaveBeenCalledWith({ type: "full-reload" });
+      },
+      { timeout: 5_000, interval: 200 },
+    );
   });
 });
