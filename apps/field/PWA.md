@@ -41,3 +41,8 @@ This works because the app has no lazy chunks.
 
 The service worker precaches HTML, JS and CSS files only.
 It caches no API data, photos or videos.
+
+An offline page load of any route gets `index.html` from the precache.
+A path with a dot names a file.
+The service worker never answers a missing file with `index.html`, because that is HTML with status 200.
+For this reason, a route param never has a dot.
