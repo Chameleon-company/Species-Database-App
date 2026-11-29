@@ -514,7 +514,8 @@ The run stops on a larger file.
 The first run downloads every file from production.
 Later runs download only changed files.
 The run stops when a production table reaches 1,000 rows.
-The API can cut off more rows than that.
+The production API returns at most 1,000 rows of each table.
+A larger table can arrive with rows cut off.
 
 A media link that is not in production Storage, such as a YouTube link, stays as it is.
 

@@ -354,6 +354,14 @@ describe("copy and replaceRows", () => {
       });
     }));
 
+  it("starts above version 1, which a device holds when the changelog is empty", () =>
+    rolledBack(async (tx) => {
+      await tx.delete(changelog);
+      stubNetwork();
+      await run(tx);
+      expect((await latest(tx))[0]?.version).toBe(2);
+    }));
+
   it("saves and writes nothing on a second run", () =>
     rolledBack(async (tx) => {
       const { saves } = stubNetwork();
