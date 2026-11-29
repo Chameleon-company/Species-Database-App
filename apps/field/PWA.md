@@ -40,6 +40,8 @@ Close dims.
 Another open tab keeps its prompt.
 That tab also keeps working until the user taps Update in it.
 This works because the app has no lazy chunks.
+When an accepted update fails, the prompt comes back.
+Update then activates the version that waits, or reloads the page to try again.
 
 ## Precache
 

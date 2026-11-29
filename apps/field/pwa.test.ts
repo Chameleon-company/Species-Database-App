@@ -163,7 +163,7 @@ describe("production build", () => {
     expect(page).toContain(`href="/assets/${sheet}"`);
     const css = readFileSync(join(outDir, "assets", sheet ?? ""), "utf8");
     expect(css).toContain(`--color-primary:${manifest.theme_color}`);
-    const used = [page, ...sources()].join("\n").split(/["'`\s]+/);
+    const used = [page, ...sources()].join("\n").split(/["'`\s{}$:]+/);
     for (const name of themed) {
       expect(used).toContain(name);
       expect(css).toContain(`.${name}{`);
