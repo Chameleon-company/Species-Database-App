@@ -94,6 +94,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Fail when the committed route tree is out of date
+        run: git diff --exit-code apps/admin/src/routeTree.gen.ts
+
       - name: Start the local database
         run: pnpm supabase db start
 
