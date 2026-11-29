@@ -357,6 +357,18 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2
 
+  packages/tsx-document:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)
+
   packages/ui:
     dependencies:
       '@tanstack/react-table':
