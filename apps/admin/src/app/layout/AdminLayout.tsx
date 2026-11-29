@@ -1,27 +1,13 @@
-import { Suspense, useEffect, type CSSProperties } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, type CSSProperties } from "react";
+import { Outlet, useNavigate } from "@tanstack/react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { SidebarInset, SidebarProvider } from "@sda/ui/components/sidebar";
 import { onSessionEnd } from "../../shared/api/adminSession";
-import PageSkeleton from "../../shared/ui/PageSkeleton";
-import PageBoundary from "../PageBoundary";
 import { queryClient } from "../queryClient";
 import AppSidebar from "./Sidebar";
 import TopBar from "./TopBar";
 
 const SIDEBAR_WIDTH = { "--sidebar-width": "13.75rem" } as CSSProperties;
-
-function Page() {
-  const { pathname } = useLocation();
-
-  return (
-    <PageBoundary>
-      <Suspense key={pathname} fallback={<PageSkeleton />}>
-        <Outlet />
-      </Suspense>
-    </PageBoundary>
-  );
-}
 
 function Layout() {
   const navigate = useNavigate();
@@ -29,7 +15,7 @@ function Layout() {
     () =>
       onSessionEnd(() => {
         queryClient.clear();
-        void navigate("/admin-login", { replace: true });
+        void navigate({ to: "/admin-login", replace: true, ignoreBlocker: true });
       }),
     [navigate]
   );
@@ -39,7 +25,7 @@ function Layout() {
       <AppSidebar />
       <SidebarInset className="min-w-0 bg-background">
         <TopBar />
-        <Page />
+        <Outlet />
       </SidebarInset>
     </SidebarProvider>
   );

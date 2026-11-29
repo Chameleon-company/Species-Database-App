@@ -1,6 +1,6 @@
 import { endAdminSession, readAdminToken } from "./adminSession";
 
-const LOGIN_URL = "/#/admin-login";
+const LOGIN_URL = "/admin-login";
 
 /** Thrown after a request found the admin session missing or rejected. */
 export class SessionEndedError extends Error {

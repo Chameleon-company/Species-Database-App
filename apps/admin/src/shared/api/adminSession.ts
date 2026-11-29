@@ -1,4 +1,4 @@
-/** `index.html` reads this key too, to decide whether to show the page skeleton. */
+/** `public/session.js` reads this key too, to decide whether to show the page skeleton. */
 const TOKEN_KEY = "admin_token";
 const ROLE_KEY = "admin_role";
 

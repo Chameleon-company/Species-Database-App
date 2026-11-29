@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "@tanstack/react-router";
 import { logoutAdmin } from "../../shared/api/adminSession";
 
 /** Ends the admin session, drops all cached server data and opens the login route. */
@@ -10,6 +10,6 @@ export function useLogout() {
   return async () => {
     await logoutAdmin(import.meta.env.VITE_API_BASE);
     queryClient.clear();
-    void navigate("/admin-login");
+    void navigate({ to: "/admin-login", ignoreBlocker: true });
   };
 }

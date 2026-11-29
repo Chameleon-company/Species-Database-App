@@ -1,11 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff } from "lucide-react";
 import { Alert, AlertDescription } from "@sda/ui/components/alert";
 import { Button } from "@sda/ui/components/button";
 import { Input } from "@sda/ui/components/input";
 import logo from "../../assets/logo.png";
-import { preloadPage } from "../../app/pages";
 import LanguageSwitch from "../../shared/ui/LanguageSwitch";
 import type { MessageKey } from "@sda/i18n/translate";
 import { useLanguage } from "../../useLanguage";
@@ -44,8 +43,7 @@ export default function LoginPage() {
     setPending(method);
     try {
       await login();
-      preloadPage("/");
-      void navigate("/");
+      void navigate({ to: "/" });
     } catch (error) {
       setError(t(errorKey(error)));
       setPending(null);

@@ -1,12 +1,15 @@
+import { hasAdminSession } from "../api/adminSession";
 import { useLanguage } from "../../useLanguage";
+import { PageSkeletonBars } from "./PageSkeletonBars";
 
-/**
- * The loading skeleton that `index.html` shows before React starts, in `#page-skeleton`.
- * Announces the loading text. Renders nothing visible when that element is missing.
- */
+/** `PageSkeletonBars` with the loading text for a screen reader. Empty without an admin session. */
 export default function PageSkeleton() {
   const { t } = useLanguage();
-  const markup = document.getElementById("page-skeleton")?.innerHTML ?? "";
+  if (!hasAdminSession()) return null;
 
-  return <div role="status" aria-label={t("loading")} dangerouslySetInnerHTML={{ __html: markup }} />;
+  return (
+    <div role="status" aria-label={t("loading")}>
+      <PageSkeletonBars />
+    </div>
+  );
 }

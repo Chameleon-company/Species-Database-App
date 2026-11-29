@@ -1,0 +1,24 @@
+import { PageSkeletonBars } from "./src/shared/ui/PageSkeletonBars";
+
+export default function Document() {
+  return (
+    <html lang="en">
+      <head>
+        <meta charSet="UTF-8" />
+        <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <script src="/session.js" />
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" />
+        <title>Species Database Project</title>
+      </head>
+      <body>
+        <div id="root" className="peer" />
+        <div id="page-skeleton" className="peer-not-empty:hidden in-[.signed-out]:hidden">
+          <PageSkeletonBars />
+        </div>
+        <script type="module" src="/src/main.tsx" />
+        <script src="https://accounts.google.com/gsi/client" async defer />
+      </body>
+    </html>
+  );
+}

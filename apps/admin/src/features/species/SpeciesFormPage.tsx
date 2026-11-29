@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Skeleton } from "@sda/ui/components/skeleton";
 import { ApiError } from "../../shared/api/apiClient";
@@ -17,7 +17,7 @@ const messageOf = (error: unknown, fallback: string) =>
 export default function SpeciesFormPage() {
   const { t } = useLanguage();
   const navigate = useNavigate();
-  const { id } = useParams<{ id: string }>();
+  const { id } = useParams({ strict: false });
   const speciesId = id ? Number(id) : null;
 
   const pair = useSpeciesPair(speciesId);
@@ -31,7 +31,7 @@ export default function SpeciesFormPage() {
       createSpecies.mutateAsync(values).then(
         () => {
           toast.success(t("uploadSuccessful"));
-          void navigate("/species");
+          void navigate({ to: "/species" });
         },
         (error) => toast.error(messageOf(error, t("databaseUploadFailed")))
       );
@@ -48,7 +48,7 @@ export default function SpeciesFormPage() {
     updateSpecies.mutateAsync(values).then(
       () => {
         toast.success(t("speciesUpdatedSuccessfully"));
-        void navigate("/species");
+        void navigate({ to: "/species" });
       },
       (error) => toast.error(messageOf(error, t("databaseUploadFailed")))
     );
@@ -57,7 +57,7 @@ export default function SpeciesFormPage() {
     deleteSpecies.mutate(speciesId, {
       onSuccess: () => {
         toast.success(t("speciesDeletedSuccessfully"));
-        void navigate("/species");
+        void navigate({ to: "/species" });
       },
       onError: (error) => {
         setConfirmDelete(false);
