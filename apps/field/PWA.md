@@ -29,7 +29,7 @@ To change the mark, replace all three files at the same sizes.
 ## Updates
 
 The app registers the service worker after the page loads.
-That registration also checks for a new version.
+It then checks for a new version.
 A new service worker waits until the user taps Update in the prompt.
 The page reloads only after that tap.
 Close hides the prompt until the app next becomes visible or comes online.

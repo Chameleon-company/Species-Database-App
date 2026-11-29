@@ -19,6 +19,7 @@ async function setUpUpdates(promptRoot: Element) {
   };
   document.addEventListener("visibilitychange", check);
   window.addEventListener("online", check);
+  check();
 }
 
 const promptRoot = document.getElementById("update");
