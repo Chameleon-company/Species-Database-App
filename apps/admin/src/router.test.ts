@@ -53,12 +53,6 @@ describe("unknown paths", () => {
 });
 
 describe("a missing chunk", () => {
-  it("every admin page loads as its own chunk", () => {
-    const pages = Object.values(router.routesById).filter(({ id }) => id.startsWith("/_admin/"));
-    expect(pages).toHaveLength(9);
-    for (const { options } of pages) expect(options.component?.name).toBe("Lazy");
-  });
-
   it("reloads the document once", async () => {
     const reload = vi.fn<() => void>();
     const stored = new Map<string, string>();
@@ -102,7 +96,7 @@ describe("search", () => {
 
   it("drops an empty value from a link", () => {
     const { stringifySearch } = router.options;
-    expect(stringifySearch?.({ q: "", page: undefined })).toBe("");
+    expect(stringifySearch?.({ q: "", page: undefined, size: null })).toBe("");
     expect(stringifySearch?.({ q: "1.50" })).toBe("?q=1.50");
   });
 });

@@ -29,5 +29,7 @@ These navigations pass `ignoreBlocker`:
 - the sign-out
 - the navigation after a save or a delete
 
-A Back or Forward to an entry that the router did not write passes with no question.
-Its state holds no index, and the router cannot return from it.
+A Back or Forward inside the page to an entry whose state another script wrote passes with no question.
+That state holds no index, and the router cannot return from it.
+The app writes no such entry.
+For an entry in another document, the browser asks, as on a reload.

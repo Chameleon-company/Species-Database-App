@@ -102,13 +102,15 @@ Only `AdminLayout` provides TanStack Query.
 It must run no hook, because the build renders it without the language provider.
 `public/session.js` runs before the first paint and hides the skeleton when no session exists.
 It is a file and not an inline script.
-A Content-Security-Policy with `script-src 'self' https://accounts.google.com` allows every script of the page.
-The hosts send no such policy today.
+The hosts send no Content-Security-Policy today.
+`script-src 'self' https://accounts.google.com` allows the scripts of the page.
+The Google button and the fonts need more directives, and we tested only `script-src`.
 Its name has no hash, and `nginx.conf` and `render.yaml` send `no-cache` for it.
-The browser then checks it again on each page load, at the cost of one small request.
+The browser then checks it again on each page load, and that request blocks the first paint.
 A chunk that fails to load reloads the page once, because a new deploy replaces the chunks.
 `lazyRouteComponent` of TanStack Router does that reload.
-`src/router.test.ts` checks that function, and that the router plugin splits every admin page.
+`src/router.test.ts` checks that function.
+`build.test.ts` checks that the build gives each page its own chunk.
 If the load fails again, the page shows a retry.
 The retry reloads the page.
 

@@ -1,14 +1,16 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { build, type Rolldown } from "vite";
 import { beforeAll, describe, expect, it } from "vitest";
 
 let page = "";
+let chunks: Rolldown.OutputChunk[] = [];
 let styles = "";
 
 beforeAll(async () => {
   const result = await build({ root: import.meta.dirname, logLevel: "silent", build: { write: false } });
   const { output } = [result].flat()[0] as Rolldown.RolldownOutput;
+  chunks = output.filter((file) => file.type === "chunk");
   const asset = (end: string) =>
     output.flatMap((file) => (file.type === "asset" && file.fileName.endsWith(end) ? [String(file.source)] : []))[0] ?? "";
   page = asset("index.html");
@@ -24,6 +26,15 @@ describe("the built page", () => {
   it("has a style for each class that the skeleton needs", () => {
     for (const rule of ["peer-not-empty\\:hidden", "in-\\[\\.signed-out\\]\\:hidden", "animate-pulse"])
       expect(styles).toContain(rule);
+  });
+});
+
+describe("the page chunks", () => {
+  const files = readdirSync(new URL("src/routes/_admin", import.meta.url)).map((name) => `_admin/${name}`);
+
+  it.each([...files, "_admin.tsx", "admin-login.tsx"])("%s loads as its own chunk", (file) => {
+    const own = chunks.filter(({ moduleIds }) => moduleIds.some((id) => id.includes(`/routes/${file}?tsr-split`)));
+    expect(own.some(({ isEntry, isDynamicEntry }) => !isEntry && isDynamicEntry)).toBe(true);
   });
 });
 
