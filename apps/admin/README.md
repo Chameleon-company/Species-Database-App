@@ -80,6 +80,7 @@ Then run `pnpm format` from the repository root, so Oxfmt formats the new file.
 The theme has no CSS file.
 For a component that brings CSS variables, such as `sidebar`, the CLI writes the files and then stops with `EISDIR`.
 Add those variables to `packages/ui/src/styles/tokens.ts`.
+A color goes in `colors`, a font size in `fontSizes` and the rest in `theme`.
 The `cn` in `#lib/utils` knows the theme's custom font sizes.
 `packages/ui/cn.config.mjs` reads them from `packages/ui/src/styles/tokens.ts`.
 After a change to them, or after an upgrade of `cn`, run `pnpm --filter @sda/ui gen:cn`.

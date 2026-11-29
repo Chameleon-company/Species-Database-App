@@ -29,6 +29,17 @@ describe("the built page", () => {
   });
 });
 
+describe("the font sizes", () => {
+  it.each([
+    ["text-label", "font-size:.6875rem", "line-height:1.5", "letter-spacing:.06em", "font-weight:700"],
+    ["text-compact", "font-size:.8125rem", "line-height:1.5"],
+    ["text-title", "font-size:1.625rem", "line-height:1.2", "letter-spacing:-.02em", "font-weight:700"],
+  ])("%s keeps its size and modifiers", (name, ...parts) => {
+    const rule = styles.match(new RegExp(`\\.${name}\\{([^}]*)\\}`))?.[1] ?? "";
+    for (const part of parts) expect(rule.replace(/var\(--[^,)]+, ?/g, "")).toContain(part);
+  });
+});
+
 describe("the page chunks", () => {
   const files = readdirSync(new URL("src/routes/_admin", import.meta.url))
     .filter((name) => name.endsWith(".tsx"))
