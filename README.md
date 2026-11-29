@@ -437,7 +437,7 @@ Production runs on Render, and `render.yaml` defines every service.
 
 | Supabase project | Ref | Use |
 | --- | --- | --- |
-| `species-database-dev` | `tdiquvydwzxmtludjmpe` | Shared test project. Local development does not use it. |
+| `species-database-dev` | `tdiquvydwzxmtludjmpe` | Shared test project. It holds a copy of the production species and media. Local development does not use it. |
 | `species-database-prod` | `oppcngtkhywxsazeqqet` | Production only. Its keys live in Render. |
 
 | Service | URL | Source |
@@ -472,6 +472,63 @@ The API runs in Render's `singapore` region, beside the Supabase projects in `ap
 Render has no Australian region.
 Render cannot move a service to another region.
 A region change needs a new service.
+
+### Copy production data to dev
+
+The `Copy Production to Dev` workflow copies the live data one way, from production to dev.
+It replaces all species, Tetum and media rows in the dev project.
+Every test change to those rows in dev is lost.
+
+A person with write access to the repository runs it:
+
+```bash
+gh workflow run copy-prod-to-dev.yml --ref master
+```
+
+The workflow does these steps:
+
+1. It checks that the URLs belong to the dev project, and stops if they do not.
+2. It saves the current dev rows as the artifact `dev-rows-before-copy-<attempt>`, which GitHub keeps for 30 days.
+3. It reads the rows from the public production API.
+4. It copies each media file that the rows use from public production Storage to dev Storage.
+5. It replaces the dev rows in one transaction, and points the media URLs at dev Storage.
+
+It never reads or writes users, sessions, analytics or audit rows, and it never writes to production.
+It adds one changelog row, and each device that uses dev then loads the full data at its next sync.
+A run with no new production data changes nothing.
+If a run fails, the dev rows stay as they were.
+Files that the run already copied stay in dev Storage, and the next run skips them.
+It never deletes a file from dev Storage.
+A media link that is not in production Storage, such as a YouTube link, stays as it is.
+
+The secrets live in the GitHub environment `dev`, and no key goes on your machine:
+
+| Secret | Value |
+| --- | --- |
+| `DEV_SUPABASE_URL` | `https://tdiquvydwzxmtludjmpe.supabase.co` |
+| `DEV_SUPABASE_KEY` | A secret key of the dev project (`sb_secret_...`) |
+| `DEV_DATABASE_URL` | The session pooler URL of the dev project, port 5432, user `postgres.tdiquvydwzxmtludjmpe` |
+
+Set the deployment branches of the `dev` environment to `master` only.
+This stops a workflow on another branch from reading the secrets.
+
+To undo a copy, download the artifact from the workflow run.
+Open the SQL editor of the dev project.
+Put the content of `dev-rows.json` between the two `$save$` marks in this script, then run it:
+
+```sql
+begin;
+create temp table saved on commit drop as select $save$ PASTE HERE $save$::jsonb as rows;
+delete from public.species_en;
+insert into public.species_en select r.* from saved, jsonb_populate_recordset(null::public.species_en, rows->'species_en') r;
+insert into public.species_tet select r.* from saved, jsonb_populate_recordset(null::public.species_tet, rows->'species_tet') r;
+insert into public.media select r.* from saved, jsonb_populate_recordset(null::public.media, rows->'media') r;
+insert into public.changelog (version, entity_type, operation)
+  select max(version) + 1, 'media', 'UPDATE' from public.changelog;
+commit;
+```
+
+The delete also removes the Tetum and media rows, because their foreign keys cascade.
 
 ## Security and CI/CD
 
