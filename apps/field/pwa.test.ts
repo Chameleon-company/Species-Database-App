@@ -157,6 +157,7 @@ describe("production build", () => {
     const pages = [
       "/",
       "/index.html",
+      "/index.html?",
       "/index.html?ref=a",
       "/species/9",
       "/species/9?q=a.b",
@@ -167,6 +168,7 @@ describe("production build", () => {
       "/photo.jpg?w=100",
       "/robots.txt",
       "/index.html.map",
+      "/index.html/x",
       "/a/index.html",
       "/.well-known/assetlinks",
       "/assets/missing.js",
