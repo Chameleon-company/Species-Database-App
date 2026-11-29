@@ -1,10 +1,9 @@
-# SDA-W04: replace the species, the media rows and the media files in the dev
-# Supabase project with a copy of production. It only reads public production
-# URLs. README.md, "Copy production data to dev", says how to run and undo it.
+# SDA-W04: copy the production species, media rows and media files to the dev
+# Supabase project. It only reads public production URLs. README.md,
+# "Copy production data to dev", says how to run it and how to undo it.
 #
 # The "dev" environment holds the three secrets. Its deployment branch rule must
-# allow only master. The "if" below does not protect the secrets, because a
-# branch can edit it.
+# allow only master. The "if" below is no protection. A branch can edit it.
 
 name: Copy Production to Dev
 

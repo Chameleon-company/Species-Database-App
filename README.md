@@ -475,7 +475,7 @@ A region change needs a new service.
 
 ### Copy production data to dev
 
-The `Copy Production to Dev` workflow copies the live data one way, from production to dev.
+The `Copy Production to Dev` workflow copies the live data from production to dev, and never back.
 It replaces all species, Tetum and media rows in the dev project.
 Every test change to those rows in dev is lost.
 
@@ -487,28 +487,39 @@ gh workflow run copy-prod-to-dev.yml --ref master
 
 The workflow runs `pnpm copy:prod-to-dev`, which does these steps:
 
-1. It checks that the URLs belong to the dev project, and stops if they do not.
+1. It checks that the URLs belong to the dev project.
+   It stops if they do not.
 2. It reads the rows from the public production API.
-3. It copies each media file that the rows use from public production Storage to dev Storage.
+3. It copies each media file from public production Storage to dev Storage.
 4. It saves the current dev rows as a JSON file in the private dev bucket `dev-row-saves`.
-5. It replaces the dev rows in one transaction, and points the media URLs at dev Storage.
+5. It replaces the dev rows in one transaction.
+   The new media URLs point to dev Storage.
 
-It never reads or writes users, sessions, analytics or audit rows, and it never writes to production.
-It adds one changelog row, and each device that uses dev then loads the full data at its next sync.
+It never reads or writes users, sessions, analytics or audit rows.
+It never writes to production.
+It adds one changelog row.
+Each device that uses dev then loads the full data at its next sync.
 A run with no new production data changes nothing.
 If a run fails, the dev rows stay as they were.
-Files that the run already copied stay in dev Storage, and the next run skips them.
-It never deletes a file from dev Storage, but it replaces a file at the same path.
-The undo below does not bring that old file back.
-You delete old saves by hand in the dashboard.
+Files that the run already copied stay in dev Storage.
+The next run skips them.
+It never deletes a file from dev Storage.
+It replaces a file at the same path.
+The undo script below does not bring that old file back.
+Delete old saves by hand in the dashboard.
 
 The dev project needs the public buckets `species_images`, `media` and `species_videos`.
-The Free plan allows 50 MB for each file, and the run stops on a larger one.
-The first run downloads all of them from production, and later runs download only changed files.
+The Free plan allows 50 MB for each file.
+The run stops on a larger file.
+The first run downloads every file from production.
+Later runs download only changed files.
+The run stops when a production table reaches 1,000 rows.
+The API can cut off more rows than that.
 
 A media link that is not in production Storage, such as a YouTube link, stays as it is.
 
-The secrets live in the GitHub environment `dev`, and no key goes on your machine.
+The secrets live in the GitHub environment `dev`.
+No key goes on your machine.
 Set it up in this order:
 
 1. Create the `dev` environment in the repository settings.
@@ -524,7 +535,8 @@ Set it up in this order:
 
 To undo a copy, download the save that the workflow log names from dev Storage.
 Open the SQL editor of the dev project.
-Put the content of the save between the two `$save$` marks in this script, then run it:
+Put the content of the save between the two `$save$` marks in this script.
+Then run it:
 
 ```sql
 begin;
@@ -538,11 +550,12 @@ select setval(pg_get_serial_sequence('public.species_en', 'species_id'), greates
 select setval(pg_get_serial_sequence('public.species_tet', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_tet', 'species_id')))) from public.species_tet;
 select setval(pg_get_serial_sequence('public.media', 'media_id'), greatest(max(media_id), pg_sequence_last_value(pg_get_serial_sequence('public.media', 'media_id')))) from public.media;
 insert into public.changelog (version, entity_type, operation)
-  select coalesce(max(version), 0) + 1, 'media', 'UPDATE' from public.changelog;
+  select coalesce(max(version), 1) + 1, 'media', 'UPDATE' from public.changelog;
 commit;
 ```
 
-The delete also removes the Tetum and media rows, because their foreign keys cascade.
+The delete also removes the Tetum and media rows.
+Their foreign keys cascade.
 
 ## Security and CI/CD
 

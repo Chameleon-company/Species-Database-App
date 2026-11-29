@@ -337,7 +337,7 @@ describe("copy and replaceRows", () => {
   it("saves the old rows, replaces them and forces a full bundle on every device", () =>
     rolledBack(async (tx) => {
       const before = await readRows(tx);
-      const version = (await latest(tx))[0]?.version ?? 0;
+      const version = (await latest(tx))[0]?.version ?? 1;
       const { saves, keyedHosts } = stubNetwork();
 
       await run(tx);

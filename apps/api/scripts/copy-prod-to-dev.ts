@@ -291,7 +291,7 @@ export async function replaceRows(db: Pick<Db, "transaction">, next: Rows, saved
 
     const [latest] = await tx.select({ version: max(changelog.version) }).from(changelog);
     await tx.insert(changelog).values({
-      version: (latest?.version ?? 0) + 1,
+      version: (latest?.version ?? 1) + 1,
       entity_type: "media",
       operation: "UPDATE",
     });
