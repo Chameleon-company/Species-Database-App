@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: system-ui, sans-serif;
+
+  --color-background: #f7faf5;
+  --color-foreground: #1b2a1b;
+  --color-primary: #2d6a0a;
+  --color-border: #d8edbd;
+
+  --shadow-prompt: 0 4px 16px rgb(27 42 27 / 0.16);
+}

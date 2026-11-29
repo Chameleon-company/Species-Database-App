@@ -1,8 +1,7 @@
 import { translate, type Locale } from "@sda/i18n/translate";
 import type { VitePWAOptions } from "vite-plugin-pwa";
-import { green } from "./src/styles.ts";
 
-export const themeColor = green;
+export const themeColor = "#2d6a0a";
 
 const name = (locale: Locale) => translate(locale, "appName");
 const shortName = (locale: Locale) => translate(locale, "appShortName");

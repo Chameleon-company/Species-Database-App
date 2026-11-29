@@ -10,7 +10,7 @@ vi.mock("preact", async (original) => ({
 
 type Props = {
   "aria-disabled"?: boolean;
-  style?: Record<string, string>;
+  class?: string;
   onClick?: () => void;
   children?: ComponentChildren;
   lang?: string;
@@ -131,14 +131,10 @@ describe("main", () => {
     expect(waiting.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
     expect(buttons(last()).map(({ props }) => props.onClick)).toEqual([undefined, undefined]);
     expect(buttons(last()).map(({ props }) => props["aria-disabled"])).toEqual([true, true]);
-    expect(buttons(last()).map(({ props }) => props.style?.["background"])).toEqual([
-      "none",
-      "none",
-    ]);
-    expect(buttons(last()).map(({ props }) => props.style?.["opacity"])).toEqual([
-      undefined,
-      "0.6",
-    ]);
+    const [update, close] = buttons(last()).map(({ props }) => props.class?.split(" "));
+    expect(update).not.toContain("bg-primary");
+    expect(update).toContain("text-primary");
+    expect(close).toContain("opacity-60");
     expect(texts(last())).toContain("en: Loading...");
   });
 

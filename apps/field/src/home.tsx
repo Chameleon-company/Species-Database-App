@@ -1,7 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Species } from "@sda/shared/species";
 import { fetchBundle, firstSpecies } from "./bundle.ts";
-import { heading, text } from "./styles.ts";
 
 export type State =
   | { status: "loading" }
@@ -29,18 +28,13 @@ export function Home() {
 }
 
 export function HomeView({ state }: { state: State }) {
-  if (state.status === "loading") return <p style={text}>Loading species…</p>;
-  if (state.status === "error")
-    return (
-      <p role="alert" style={text}>
-        Could not load species. {state.message}
-      </p>
-    );
-  if (!state.species) return <p style={text}>No species found.</p>;
+  if (state.status === "loading") return <p>Loading species…</p>;
+  if (state.status === "error") return <p role="alert">Could not load species. {state.message}</p>;
+  if (!state.species) return <p>No species found.</p>;
   return (
     <article>
-      <h1 style={heading}>{state.species.common_name}</h1>
-      <p style={text}>
+      <h1 class="text-2xl/tight font-bold">{state.species.common_name}</h1>
+      <p>
         <i>{state.species.scientific_name}</i>
       </p>
     </article>
