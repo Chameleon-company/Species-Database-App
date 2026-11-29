@@ -36,9 +36,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      # SDA-B07: change this when traffic moves to the Hono API. Its /health
-      # route returns the same status field.
-      HEALTH_URL: https://species-database-api.onrender.com/health
+      # SDA-B07: change the default URL below when traffic moves to the Hono API.
+      # Its /health route returns the same status field.
+      # To test the failure alert, set the repository variable
+      # KEEP_AWAKE_HEALTH_URL to https://alert-test.invalid/health (this name
+      # never resolves, so nothing is called), wait for one scheduled run to
+      # fail, then delete the variable. Do not edit the cron line for a test,
+      # because that can change who GitHub notifies.
+      HEALTH_URL: ${{ vars.KEEP_AWAKE_HEALTH_URL || 'https://species-database-api.onrender.com/health' }}
       REQUIRED_SUCCESSES: "5"
       # The spare attempts let a short network fault or slow restart pass.
       MAX_ATTEMPTS: "8"
@@ -49,6 +54,8 @@ jobs:
         run: |
           body_file="$(mktemp)"
           successes=0
+          # Printed so that a test URL left in place is visible in every run log.
+          echo "Checking $HEALTH_URL"
 
           for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
             # Empty the file so an earlier response is never counted twice.
