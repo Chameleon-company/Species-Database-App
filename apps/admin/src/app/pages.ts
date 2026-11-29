@@ -7,9 +7,13 @@ type LoadPage = () => Promise<{ default: ComponentType }>;
 export const loadLoginPage: LoadPage = () => import("../features/auth/LoginPage");
 export const loadAdminLayout: LoadPage = () => import("./layout/AdminLayout");
 
+type PageRoute = { path: string; load: LoadPage };
+
+const HOME: PageRoute = { path: "/", load: () => import("../features/home/HomePage") };
+
 /** Pages inside `AdminLayout`. The router ranks the paths, so their order does not matter. */
-export const PAGES: { path: string; load: LoadPage }[] = [
-  { path: "/", load: () => import("../features/home/HomePage") },
+export const PAGES: readonly PageRoute[] = [
+  HOME,
   { path: "/species", load: () => import("../features/species/SpeciesListPage") },
   { path: "/species/new", load: () => import("../features/species/SpeciesFormPage") },
   { path: "/species/import", load: () => import("../features/species/SpeciesImportPage") },
@@ -23,14 +27,14 @@ export const PAGES: { path: string; load: LoadPage }[] = [
 const start = (load: LoadPage) => void load().catch(() => undefined);
 
 /**
- * Starts the imports for a page and its layout, so both load in parallel. A path that no page has
- * loads the page that the router redirects it to. A failed import is ignored here: `lazy` runs the
- * same import and reports the failure.
+ * Starts the imports for a page and for its layout in parallel. A path with no page starts the
+ * home page. The router redirects such a path to it. A failed import does nothing here. `lazy`
+ * runs the same import and reports the failure.
  */
 export function preloadPage(path: string): void {
   const pathname = path.split(/[?#]/)[0] || "/";
   start(loadAdminLayout);
-  start((matchRoutes(PAGES, pathname)?.[0].route ?? PAGES[0]).load);
+  start((matchRoutes([...PAGES], pathname)?.[0].route ?? HOME).load);
 }
 
 /** Starts the imports for the current URL: the page with a session, the sign-in page without one. */
