@@ -10,6 +10,7 @@ vi.mock("preact", async (original) => ({
 
 type Props = {
   "aria-disabled"?: boolean;
+  style?: Record<string, string>;
   onClick?: () => void;
   children?: ComponentChildren;
   lang?: string;
@@ -117,7 +118,7 @@ describe("main", () => {
   it("moves focus to the page, then removes the prompt on Close", async () => {
     const { app, last, waiting } = await setUp();
     buttons(last())[1]?.props.onClick?.();
-    expect(app.focus).toHaveBeenCalledTimes(1);
+    expect(app.focus.mock.calls).toEqual([[{ preventScroll: true }]]);
     expect(last()).toBeNull();
     expect(waiting.postMessage).not.toHaveBeenCalled();
     const [removed] = render.mock.invocationCallOrder.slice(-1);
@@ -130,6 +131,14 @@ describe("main", () => {
     expect(waiting.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
     expect(buttons(last()).map(({ props }) => props.onClick)).toEqual([undefined, undefined]);
     expect(buttons(last()).map(({ props }) => props["aria-disabled"])).toEqual([true, true]);
+    expect(buttons(last()).map(({ props }) => props.style?.["background"])).toEqual([
+      "none",
+      "none",
+    ]);
+    expect(buttons(last()).map(({ props }) => props.style?.["opacity"])).toEqual([
+      undefined,
+      "0.6",
+    ]);
     expect(texts(last())).toContain("en: Loading...");
   });
 
