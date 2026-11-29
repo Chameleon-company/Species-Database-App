@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <title>Fini Species Database</title>
     <style>
       body {
@@ -22,10 +23,48 @@
         font-size: 1.5rem;
         line-height: 1.25;
       }
+      .update-prompt {
+        position: fixed;
+        z-index: 10;
+        right: 16px;
+        bottom: calc(16px + env(safe-area-inset-bottom));
+        left: 16px;
+        max-width: 480px;
+        margin: 0 auto;
+        padding: 16px;
+        border: 1px solid #d8edbd;
+        border-radius: 12px;
+        background: #fff;
+        box-shadow: 0 4px 16px rgba(27, 42, 27, 0.16);
+      }
+      .update-prompt span {
+        display: block;
+      }
+      .update-prompt-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .update-prompt button {
+        min-height: 48px;
+        padding: 8px;
+        border: 1px solid #2d6a0a;
+        border-radius: 8px;
+        font: inherit;
+        line-height: 1.25;
+        color: #2d6a0a;
+        background: none;
+      }
+      .update-prompt .primary {
+        color: #fff;
+        background: #2d6a0a;
+      }
     </style>
   </head>
   <body>
     <div id="app"></div>
+    <div id="update" role="status"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

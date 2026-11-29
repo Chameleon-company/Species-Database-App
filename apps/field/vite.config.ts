@@ -1,10 +1,12 @@
 import preact from "@preact/preset-vite";
 import { defineConfig } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
 import { firstLoadBudget } from "./first-load-budget.ts";
+import { pwaOptions } from "./pwa.ts";
 
 export default defineConfig({
   envDir: "../..",
-  plugins: [preact(), firstLoadBudget({ maxGzipKiB: 50 })],
+  plugins: [preact(), VitePWA(pwaOptions), firstLoadBudget({ maxGzipKiB: 50 })],
   build: {
     target: "chrome71",
   },
