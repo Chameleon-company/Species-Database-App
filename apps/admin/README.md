@@ -20,7 +20,7 @@ General users and field users have no access to it.
 | UI | React 19, TypeScript, Vite |
 | Components | shadcn/ui (Radix, `new-york` style) from the `@sda/ui` workspace package |
 | Routing | TanStack Router, with file routes and path URLs, pinned exactly because `blockUnsaved` depends on its history |
-| Styling | Tailwind CSS v4 with the theme tokens in `packages/ui/src/styles/tokens.ts` |
+| Styling | Tailwind CSS v4 with the theme tokens in `packages/ui/src/styles/globals.css` |
 | Forms | TanStack Form |
 | Server data | TanStack Query |
 | Tables | TanStack Table v9, through `@sda/ui/components/data-table` |
@@ -77,12 +77,8 @@ To add a shadcn component, run `pnpm dlx shadcn@latest add <name>` in `apps/admi
 The CLI writes the component into `packages/ui/src/components`.
 After that, change its `import { cn } from "cn"` line to `import { cn } from "#lib/utils"`.
 Then run `pnpm format` from the repository root, so Oxfmt formats the new file.
-The theme has no CSS file.
-For a component that brings CSS variables, such as `sidebar`, the CLI writes the files and then stops with `EISDIR`.
-Add those variables to `packages/ui/src/styles/tokens.ts`.
-A color goes in `colors`, a font size in `fontSizes` and the rest in `theme`.
 The `cn` in `#lib/utils` knows the theme's custom font sizes.
-`packages/ui/cn.config.mjs` reads them from `packages/ui/src/styles/tokens.ts`.
+`packages/ui/cn.config.mjs` names the same sizes as `packages/ui/src/styles/globals.css`.
 After a change to them, or after an upgrade of `cn`, run `pnpm --filter @sda/ui gen:cn`.
 The script regenerates `packages/ui/src/lib/cn-tables.ts`.
 

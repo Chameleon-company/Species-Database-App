@@ -318,14 +318,14 @@ Local URLs:
 The field app in `apps/field` is the Preact rebuild of the field app.
 Production and the Android app still use `apps/field-legacy`.
 `render.yaml` does not deploy `apps/field`.
-`apps/field` has no HTML file and no CSS file.
+`apps/field` has no HTML file.
 `packages/tsx-document` renders `index.html` from `apps/field/document.tsx`.
 The admin renders its own `apps/admin/document.tsx` the same way.
 The admin uses path URLs.
 Its host must serve `index.html` for every path with no file.
 `render.yaml` and `apps/admin/nginx.conf` do this.
-nginx answers 404 for a missing file under `/assets/`, and Render answers with `index.html`.
-The styles are typed objects in `apps/field/src/styles.ts`.
+nginx and Render answer 404 for a missing file under `/assets/`.
+The styles are Tailwind CSS v4, with the theme in `apps/field/src/index.css`.
 The `apps/field` build fails when its first load is over 50 KiB gzip.
 The budget is in `apps/field/vite.config.ts`.
 The production build also makes the app installable and registers a service worker.

@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "@tanstack/react-router";
-import "virtual:styles.css";
+import "./index.css";
 import { LanguageProvider } from "./LanguageContext";
 import { router } from "./router";
 

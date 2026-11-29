@@ -2,21 +2,16 @@ import { resolve } from "node:path";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { tsxDocument } from "@sda/tsx-document/tsx-document";
-import { uiStyles } from "@sda/ui/styles/vite";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 
-const documentFile = resolve(import.meta.dirname, "document.tsx");
-const src = resolve(import.meta.dirname, "src");
-
 export default defineConfig({
   envDir: "../..",
   plugins: [
-    uiStyles([src, documentFile]),
     tsxDocument({
-      file: documentFile,
+      file: resolve(import.meta.dirname, "document.tsx"),
       jsxImportSource: "react",
       render: (document) => renderToStaticMarkup(createElement(document as ComponentType)),
     }),
@@ -32,7 +27,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@": src,
+      "@": resolve(import.meta.dirname, "./src"),
     },
   },
 });
