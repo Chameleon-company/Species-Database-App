@@ -318,9 +318,6 @@ Local URLs:
 The field app in `apps/field` is the Preact rebuild of the field app.
 Production and the Android app still use `apps/field-legacy`.
 `render.yaml` does not deploy `apps/field`.
-`apps/field` has no HTML file.
-`packages/tsx-document` renders `index.html` from `apps/field/document.tsx`.
-The admin renders its own `apps/admin/document.tsx` the same way.
 The admin uses path URLs.
 Its host must serve `index.html` for every path with no file.
 `render.yaml` and `apps/admin/nginx.conf` do this.

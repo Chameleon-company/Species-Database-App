@@ -140,7 +140,7 @@ describe("production build", () => {
     expect(page).toMatch(/<div id="app"[^>]* class="outline-none"/);
     expect(page).toMatch(/<div id="update"[^>]* role="status"/);
     expect(page).toMatch(/<div id="update"[^>]* aria-atomic="false"/);
-    expect(page).toContain(`<meta name="theme-color" content="${manifest.theme_color}"/>`);
+    expect(page).toContain(`<meta name="theme-color" content="${manifest.theme_color}" />`);
     const [sheet] = readdirSync(join(outDir, "assets")).filter((name) => name.endsWith(".css"));
     expect(page).toContain(`href="/assets/${sheet}"`);
     expect(readFileSync(join(outDir, "assets", sheet ?? ""), "utf8")).toContain(

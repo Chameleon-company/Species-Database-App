@@ -10,8 +10,6 @@
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
     "noEmit": true,
-    "jsx": "react-jsx",
-    "jsxImportSource": "preact",
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
@@ -21,7 +19,6 @@
   },
   "include": [
     "vite.config.ts",
-    "document.tsx",
     "first-load-budget.ts",
     "first-load-budget.test.ts",
     "pwa.ts",
