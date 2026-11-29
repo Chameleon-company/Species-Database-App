@@ -9,11 +9,20 @@ export default defineConfig({
   plugins: [
     tanstackStart({
       spa: { enabled: true, maskPath: "/admin-login", prerender: { outputPath: "/index.html" } },
-      router: { routeFileIgnorePattern: ".test." },
     }),
     react(),
     tailwindcss(),
   ],
+  environments: {
+    client: {
+      build: {
+        modulePreload: { polyfill: false },
+        rolldownOptions: {
+          output: { codeSplitting: { groups: [{ name: "initial", tags: ["$initial"] }] } },
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": resolve(import.meta.dirname, "./src"),

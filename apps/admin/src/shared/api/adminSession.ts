@@ -1,5 +1,4 @@
-/** `public/session.js` reads this key too, to decide whether to show the page skeleton. */
-const TOKEN_KEY = "admin_token";
+export const TOKEN_KEY = "admin_token";
 const ROLE_KEY = "admin_role";
 
 export function readAdminToken(): string | null {

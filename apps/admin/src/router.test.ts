@@ -1,5 +1,6 @@
 import { createMemoryHistory, createRouter, lazyRouteComponent } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { openHashPath } from "./app/hashPath";
 import { getRouter } from "./router";
 
 const { options } = getRouter();
@@ -41,6 +42,19 @@ describe("old hash links", () => {
 
   it.each(["/#/%09/evil.example", "/#/%0A/evil.example"])("%s opens the home page", async (link) => {
     expect(await open(link)).toBe("/");
+  });
+});
+
+describe("an old hash link before the router starts", () => {
+  it.each([
+    ["#/species/5", [[null, "", "/species/5"]]],
+    ["#//evil.example", []],
+    ["#top", []],
+    ["", []],
+  ])("with the hash %j", (hash, calls) => {
+    const replaceState = vi.fn<(...args: unknown[]) => void>();
+    openHashPath({ location: { hash }, history: { replaceState } });
+    expect(replaceState.mock.calls).toEqual(calls);
   });
 });
 

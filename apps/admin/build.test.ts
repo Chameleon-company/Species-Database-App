@@ -1,10 +1,12 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { createBuilder, type Plugin, type Rolldown } from "vite";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { saveAdminToken } from "./src/shared/api/adminSession";
 
 const root = import.meta.dirname;
+const outDir = mkdtempSync(join(root, "node_modules/.build-test-"));
 let page = "";
 let chunks: Rolldown.OutputChunk[] = [];
 let styles = "";
@@ -19,9 +21,10 @@ const collect: Plugin = {
 };
 
 beforeAll(async () => {
-  const builder = await createBuilder({ root, logLevel: "silent", plugins: [collect] });
+  vi.stubEnv("NODE_ENV", "production");
+  const builder = await createBuilder({ root, logLevel: "silent", plugins: [collect], build: { outDir } });
   await builder.buildApp();
-  const dist = join(root, "dist/client");
+  const dist = join(outDir, "client");
   page = readFileSync(join(dist, "index.html"), "utf8");
   styles = readdirSync(join(dist, "assets"))
     .filter((name) => name.endsWith(".css"))
@@ -29,10 +32,15 @@ beforeAll(async () => {
     .join("");
 }, 60_000);
 
+afterAll(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  rmSync(outDir, { recursive: true });
+});
+
 describe("the built page", () => {
-  it("holds the skeleton and the script that hides it", () => {
+  it("holds the skeleton", () => {
     expect(page).toContain('<div class="in-[.signed-out]:hidden">');
-    expect(page).toContain('<script src="/session.js"></script>');
   });
 
   it("has a style for each class that the skeleton needs", () => {
@@ -68,17 +76,29 @@ describe("the page chunks", () => {
   });
 });
 
-describe("session.js", () => {
-  const signedOut = (token: string | null) => {
+describe("the session script", () => {
+  const signedOut = (token?: string) => {
+    const items = new Map<string, string>();
+    const localStorage = {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => items.set(key, value),
+    };
+    vi.stubGlobal("localStorage", localStorage);
+    if (token !== undefined) saveAdminToken(token);
     const classes: string[] = [];
-    runInNewContext(readFileSync(new URL("public/session.js", import.meta.url), "utf8"), {
-      localStorage: { getItem: (key: string) => (key === "admin_token" ? token : null) },
-      document: { documentElement: { classList: { add: (name: string) => classes.push(name) } } },
+    const script = page.match(/<script[^>]*>(if \(!localStorage[^<]*)<\/script>/)?.[1] ?? "";
+    expect(page.indexOf(script)).toBeLessThan(page.indexOf("<body"));
+    runInNewContext(script, {
+      localStorage,
+      document: {
+        currentScript: { remove: () => undefined },
+        documentElement: { classList: { add: (name: string) => classes.push(name) } },
+      },
     });
     return classes.includes("signed-out");
   };
 
-  it.each([null, "", "  "])("hides the skeleton with the token %j", (token) => {
+  it.each([undefined, "", "  "])("hides the skeleton with the token %j", (token) => {
     expect(signedOut(token)).toBe(true);
   });
 

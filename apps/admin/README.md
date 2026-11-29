@@ -36,7 +36,6 @@ General users and field users have no access to it.
 ## Project structure
 
 ```text
-public/session.js            hides the page skeleton when nobody is signed in
 src/
 ├── router.tsx               router options
 ├── routes/                  one file for each route, with the auth guards
@@ -45,6 +44,7 @@ src/
 │   ├── Document.tsx         the HTML page
 │   ├── BrowserPage.tsx      what renders in the browser only, with the language
 │   ├── ShellSkeleton.tsx    the skeleton in the built page
+│   ├── sessionScript.ts     hides that skeleton when nobody is signed in
 │   ├── Root.tsx             the page and the toast region
 │   ├── PageFailed.tsx       error page with a retry for a failed chunk
 │   ├── hashPath.ts          the path in an old hash link
@@ -104,11 +104,9 @@ The page shows a skeleton before React starts.
 Everything else renders inside `ClientOnly`, because the session and the language are in `localStorage`.
 The skeleton must run no hook, because the build renders it without the language provider.
 The build renders the page at `/admin-login`, so the page preloads the sign-in chunks only.
-`public/session.js` runs before the first paint and hides the skeleton when no session exists.
+`sessionScript` is an inline script. It runs before the first paint and hides the skeleton when no session exists.
 The hosts send no Content-Security-Policy today.
-Start adds inline scripts to the page, so a policy with `script-src 'self'` needs their hashes.
-Its name has no hash, and `nginx.conf` and `render.yaml` send `no-cache` for it.
-The browser then checks it again on each page load, and that request blocks the first paint.
+Start adds inline scripts too, so a policy with `script-src 'self'` needs their hashes.
 A chunk that fails to load reloads the page once, because a new deploy replaces the chunks.
 `lazyRouteComponent` of TanStack Router does that reload.
 `src/router.test.ts` checks that function.
@@ -137,6 +135,6 @@ pnpm run dev:admin
 ## Deployment
 
 `render.yaml` in the repository root defines the admin build.
-It sends `no-cache` for the paths `/index.html` and `/session.js`.
+It sends `no-cache` for the path `/index.html`.
 Render does not document whether a header for `/index.html` covers a deep link such as `/species/5`.
 See the Deployment section of the root `README.md`.

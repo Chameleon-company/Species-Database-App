@@ -11,7 +11,7 @@ export class SessionEndedError extends Error {
 }
 
 function endSession(): never {
-  if (!endAdminSession()) window.location.assign(LOGIN_URL);
+  if (!endAdminSession() && window.location.pathname !== LOGIN_URL) window.location.assign(LOGIN_URL);
   throw new SessionEndedError();
 }
 

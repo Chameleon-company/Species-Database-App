@@ -1,6 +1,6 @@
 import { createRouter } from "@tanstack/react-router";
 import PageFailed from "./app/PageFailed";
-import { hashPath } from "./app/hashPath";
+import { openHashPath } from "./app/hashPath";
 import PageSkeleton from "./shared/ui/PageSkeleton";
 import { routeTree } from "./routeTree.gen";
 
@@ -17,8 +17,7 @@ const stringifySearch = (search: Record<string, unknown>) => {
 
 /** Start calls this once in the browser. It opens the path of an old hash link before the first match. */
 export function getRouter() {
-  const path = typeof window === "undefined" ? undefined : hashPath(window.location.hash ?? "");
-  if (path) window.history.replaceState(null, "", path);
+  if (typeof document !== "undefined") openHashPath(window);
   return createRouter({
     routeTree,
     parseSearch,
