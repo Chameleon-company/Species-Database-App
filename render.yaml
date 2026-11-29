@@ -64,12 +64,21 @@ services:
         - apps/admin/**
         - packages/i18n/**
         - packages/shared/**
+        - packages/tsx-document/**
         - packages/ui/**
         - package.json
         - pnpm-lock.yaml
         - pnpm-workspace.yaml
     buildCommand: npm install -g pnpm@12.16.1 && pnpm install --frozen-lockfile --filter admin... && pnpm --filter admin build
     staticPublishPath: apps/admin/dist
+    headers:
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
     envVars:
       - key: NODE_VERSION
         value: "^22.18.0"
