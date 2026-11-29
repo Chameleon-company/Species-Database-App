@@ -36,6 +36,7 @@ export default function LoginPage() {
   const [pending, setPending] = useState<"password" | "google" | null>(null);
 
   const signIn = async (method: "password" | "google", login: () => Promise<void>, errorKey: (error: unknown) => MessageKey) => {
+    if (pending !== null) return;
     setError(null);
     setPending(method);
     try {
