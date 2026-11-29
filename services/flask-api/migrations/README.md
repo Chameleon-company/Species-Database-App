@@ -203,6 +203,9 @@ In the other order, a change made in between never reaches phones.
 While the old API runs, it adds its own changelog row as well.
 The extra row only causes an extra sync.
 
+The shared dev database needs 004 too.
+Until it has it, `Copy Production to Dev` stops and leaves the dev rows as they were.
+
 Steps:
 
 1. Run the 004 file in the SQL editor.

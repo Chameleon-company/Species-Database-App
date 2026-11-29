@@ -497,8 +497,11 @@ The workflow runs `pnpm copy:prod-to-dev`, which does these steps:
 
 It never reads or writes users, sessions, analytics or audit rows.
 It never writes to production.
-It adds one changelog row.
+The dev database needs migration 004.
+Its triggers log each row that the copy deletes or adds.
 Each device that uses dev then loads the full data at its next sync.
+The workflow writes no changelog row itself.
+Without the triggers, the run stops and leaves the dev rows as they were.
 A run with no new production data changes nothing.
 If a run fails, the dev rows stay as they were.
 Files that the run already copied stay in dev Storage.
@@ -535,6 +538,9 @@ Set it up in this order:
 | `DEV_DATABASE_URL` | The session pooler URL of the dev project, with no query |
 
 To undo a copy, download the save that the workflow log names from dev Storage.
+The undo also needs migration 004.
+Its triggers log the restored rows, so devices load the full data again.
+Without them, no device learns about the undo.
 Open the SQL editor of the dev project.
 Put the content of the save between the two `$save$` marks in this script.
 Then run it:
@@ -550,8 +556,6 @@ insert into public.media select r.* from saved, jsonb_populate_recordset(null::p
 select setval(pg_get_serial_sequence('public.species_en', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_en', 'species_id')))) from public.species_en;
 select setval(pg_get_serial_sequence('public.species_tet', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_tet', 'species_id')))) from public.species_tet;
 select setval(pg_get_serial_sequence('public.media', 'media_id'), greatest(max(media_id), pg_sequence_last_value(pg_get_serial_sequence('public.media', 'media_id')))) from public.media;
-insert into public.changelog (version, entity_type, operation)
-  select coalesce(max(version), 1) + 1, 'media', 'UPDATE' from public.changelog;
 commit;
 ```
 
