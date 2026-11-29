@@ -1,4 +1,3 @@
-import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { asc, getTableColumns, max, sql } from "drizzle-orm";
@@ -10,6 +9,7 @@ const PROD_ORIGIN = "https://oppcngtkhywxsazeqqet.supabase.co";
 const BUNDLE_URL = "https://species-database-api.onrender.com/api/bundle";
 const PUBLIC_PATH = "/storage/v1/object/public/";
 const BUCKETS = ["species_images", "media", "species_videos"];
+const SAVE_BUCKET = "dev-row-saves";
 const POSTGREST_ROW_LIMIT = 1000;
 const REQUEST_TIMEOUT_MS = 120_000;
 
@@ -41,8 +41,8 @@ export function devApiOrigin(value: string | undefined): string {
 /**
  * Session pooler URL of the dev project, rebuilt from its checked parts. Throws unless the user is
  * `postgres.DEV_REF`, the host is a Supabase pooler, the port is 5432 and the database is `postgres`.
- * Throws on every query parameter except `sslmode`, because postgres.js lets `host` replace the host.
- * The result has no query, and the error never holds `value`.
+ * Throws on every query parameter, because postgres.js lets `host` replace the host. The error never
+ * holds `value`.
  */
 export function devDatabaseUrl(value: string | undefined): string {
   const url = value && URL.canParse(value) ? new URL(value) : null;
@@ -54,8 +54,8 @@ export function devDatabaseUrl(value: string | undefined): string {
     /^aws-\d+-[a-z0-9-]+\.pooler\.supabase\.com$/.test(url.hostname) &&
     url.port === "5432" &&
     url.pathname === "/postgres" &&
-    !url.hash &&
-    [...url.searchParams.keys()].every((name) => name === "sslmode");
+    !url.search &&
+    !url.hash;
   if (!ok) {
     throw new Error(
       `DEV_DATABASE_URL must be the session pooler URL of project ${DEV_REF}: user postgres.${DEV_REF}, port 5432, database postgres.`,
@@ -64,14 +64,22 @@ export function devDatabaseUrl(value: string | undefined): string {
   return `postgresql://${url.username}:${url.password}@${url.hostname}:5432/postgres`;
 }
 
+function decodePath(path: string): string[] {
+  try {
+    return path.split("/").map((part) => decodeURIComponent(part));
+  } catch {
+    return [];
+  }
+}
+
 /** `bucket/path` of a public production Storage URL, still percent-encoded. Null for another host. */
 export function storagePath(link: string): string | null {
-  const host = URL.canParse(link) ? new URL(link).hostname : "";
+  const host = URL.canParse(link) ? new URL(link).hostname.replace(/\.$/, "") : "";
   if (host !== new URL(PROD_ORIGIN).hostname) return null;
 
   const path = link.slice(PROD_ORIGIN.length + PUBLIC_PATH.length);
   const isPublic = link.startsWith(PROD_ORIGIN + PUBLIC_PATH) && !/[?#\\]/.test(link);
-  const [bucket, ...names] = path.split("/").map((part) => decodeURIComponent(part));
+  const [bucket, ...names] = decodePath(path);
   const isFile = names.length > 0 && names.every((name) => name && name !== "." && name !== "..");
   if (!isPublic || !isFile || !BUCKETS.includes(bucket ?? "")) {
     throw new Error(`${link} is a production URL, but not a public file in a known bucket.`);
@@ -147,6 +155,17 @@ async function failure(what: string, response: Response): Promise<Error> {
   return new Error(`${what} failed with HTTP ${response.status}: ${await response.text()}`);
 }
 
+/** True for a 404, and for the HTTP 400 with `statusCode` "404" that Storage sends instead. */
+async function isMissing(response: Response): Promise<boolean> {
+  if (response.status === 404) return true;
+  if (response.status !== 400) return false;
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  return (body as { statusCode?: string } | null)?.statusCode === "404";
+}
+
 type FileInfo = {
   etag: string;
   size: number;
@@ -158,11 +177,7 @@ type FileInfo = {
 async function fileInfo(origin: string, path: string): Promise<FileInfo | null> {
   const response = await request(`${origin}/storage/v1/object/info/public/${path}`);
   if (response.ok) return (await response.json()) as FileInfo;
-  const body = (await response
-    .clone()
-    .json()
-    .catch(() => ({}))) as { statusCode?: string };
-  if (response.status === 404 || body.statusCode === "404") return null;
+  if (await isMissing(response)) return null;
   throw await failure(`Reading the details of ${path}`, response);
 }
 
@@ -207,10 +222,8 @@ export async function copyFile(path: string, target: StorageTarget): Promise<boo
   return true;
 }
 
-type Reader = Pick<Db, "select">;
-
 /** Every row of the 3 tables, in id order. */
-export async function readRows(db: Reader): Promise<Rows> {
+export async function readRows(db: Pick<Db, "select">): Promise<Rows> {
   return {
     species_en: await db.select().from(species_en).orderBy(asc(species_en.species_id)),
     species_tet: await db.select().from(species_tet).orderBy(asc(species_tet.species_id)),
@@ -225,25 +238,45 @@ const SEQUENCES = [
 ] as const;
 
 /**
- * Replaces the 3 tables with `next` in one transaction, which blocks other writers. Returns false,
- * with no write, when the tables already hold `next`. Throws when they do not hold `saved`.
- * Adds one `media` changelog row above the highest version, so every device loads the full bundle.
- * Moves each id sequence up to the highest id, and never down.
+ * Uploads `rows` as JSON to a new file in the private dev bucket `SAVE_BUCKET`, and returns its path.
+ * Creates the bucket when it is missing. Throws when the bucket is public.
  */
-export async function replaceRows(
-  db: Pick<Db, "transaction">,
-  next: Rows,
-  saved: Rows,
-): Promise<boolean> {
-  return db.transaction(async (tx) => {
+export async function saveRows(rows: Rows, target: StorageTarget): Promise<string> {
+  const api = `${target.origin}/storage/v1`;
+  const headers = { apikey: target.key, "content-type": "application/json" };
+
+  let bucket = await request(`${api}/bucket/${SAVE_BUCKET}`, { headers });
+  if (await isMissing(bucket)) {
+    const body = JSON.stringify({ id: SAVE_BUCKET, name: SAVE_BUCKET, public: false });
+    const created = await request(`${api}/bucket`, { method: "POST", headers, body });
+    if (!created.ok) throw await failure(`Creating the ${SAVE_BUCKET} bucket`, created);
+    bucket = await request(`${api}/bucket/${SAVE_BUCKET}`, { headers });
+  }
+  if (!bucket.ok) throw await failure(`Reading the ${SAVE_BUCKET} bucket`, bucket);
+  if (((await bucket.json()) as { public?: boolean }).public !== false) {
+    throw new Error(`The ${SAVE_BUCKET} bucket must be private.`);
+  }
+
+  const path = `${SAVE_BUCKET}/${new Date().toISOString().replaceAll(":", "-")}.json`;
+  const body = JSON.stringify(rows, null, 2);
+  const upload = await request(`${api}/object/${path}`, { method: "POST", headers, body });
+  if (!upload.ok) throw await failure("The save of the dev rows", upload);
+  return path;
+}
+
+/**
+ * Replaces the 3 tables with `next` in one transaction, which blocks other writers. Throws when the
+ * tables do not hold `saved`. Adds one `media` changelog row above the highest version, which makes
+ * every device load the full bundle. Moves each id sequence up to the highest id, and never down.
+ */
+export async function replaceRows(db: Pick<Db, "transaction">, next: Rows, saved: Rows) {
+  await db.transaction(async (tx) => {
     await tx.execute(
       sql`lock table ${species_en}, ${species_tet}, ${media}, ${changelog} in share row exclusive mode`,
     );
-    const current = await readRows(tx);
-    if (!isDeepStrictEqual(current, saved)) {
-      throw new Error("The dev rows changed after the save. Save them again, then run the copy.");
+    if (!isDeepStrictEqual(await readRows(tx), saved)) {
+      throw new Error("The dev rows changed after the save. Run the copy again.");
     }
-    if (isDeepStrictEqual(current, next)) return false;
 
     await tx.delete(media);
     await tx.delete(species_tet);
@@ -265,7 +298,6 @@ export async function replaceRows(
         sql`select setval(${`public.${table}_${column}_seq`}::regclass, greatest((select last_value from public.${sequence}), (select max(${sql.identifier(column)}) from public.${sql.identifier(table)})))`,
       );
     }
-    return true;
   });
 }
 
@@ -275,18 +307,8 @@ async function fetchBundle(): Promise<Rows> {
   return parseBundle(await response.json());
 }
 
-/** Writes the current rows to a new file. Throws when the file exists. */
-export async function save(db: Reader, file: string) {
-  const rows = await readRows(db);
-  writeFileSync(file, JSON.stringify(rows, null, 2), { flag: "wx" });
-  console.log(
-    `Saved ${rows.species_en.length} English, ${rows.species_tet.length} Tetum and ${rows.media.length} media rows to ${file}.`,
-  );
-}
-
-/** Copies the files, then replaces the rows. `file` is the output of `save`. */
-export async function copy(db: Pick<Db, "transaction">, target: StorageTarget, file: string) {
-  const saved = JSON.parse(readFileSync(file, "utf8")) as Rows;
+/** Copies the files, saves the current rows, then replaces them. Writes no row when none differs. */
+export async function copy(db: Pick<Db, "select" | "transaction">, target: StorageTarget) {
   const rows = await fetchBundle();
   const next = rewriteRows(rows, target.origin);
 
@@ -297,11 +319,15 @@ export async function copy(db: Pick<Db, "transaction">, target: StorageTarget, f
   }
   console.log(`Copied ${copied} of ${paths.length} files. The others did not change.`);
 
-  const replaced = await replaceRows(db, next, saved);
+  const current = await readRows(db);
+  if (isDeepStrictEqual(current, next)) {
+    console.log("The dev rows already match production.");
+    return;
+  }
+  console.log(`Saved the dev rows to ${await saveRows(current, target)}.`);
+  await replaceRows(db, next, current);
   console.log(
-    replaced
-      ? `Replaced the dev rows with ${next.species_en.length} English, ${next.species_tet.length} Tetum and ${next.media.length} media rows.`
-      : "The dev rows already match production.",
+    `Replaced the dev rows with ${next.species_en.length} English, ${next.species_tet.length} Tetum and ${next.media.length} media rows.`,
   );
 }
 
@@ -310,25 +336,22 @@ function reason(error: unknown): string {
   return error.cause instanceof Error ? reason(error.cause) : error.message || error.name;
 }
 
-async function main([command, file]: string[]) {
+async function main() {
   const origin = devApiOrigin(process.env.DEV_SUPABASE_URL);
   const databaseUrl = devDatabaseUrl(process.env.DEV_DATABASE_URL);
   const key = process.env.DEV_SUPABASE_KEY;
   if (!key) throw new Error("DEV_SUPABASE_KEY is empty.");
-  if ((command !== "save" && command !== "copy") || !file) {
-    throw new Error("Usage: pnpm copy:dev save <file>, then pnpm copy:dev copy <file>.");
-  }
 
   const { db, close } = createDb(databaseUrl);
   try {
-    await (command === "save" ? save(db, file) : copy(db, { origin, key }, file));
+    await copy(db, { origin, key });
   } finally {
     await close();
   }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2)).catch((error: unknown) => {
+  main().catch((error: unknown) => {
     console.error(reason(error));
     process.exitCode = 1;
   });

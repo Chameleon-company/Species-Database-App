@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { desc } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import {
+  copy,
   copyFile,
   devApiOrigin,
   devDatabaseUrl,
@@ -25,7 +26,10 @@ const DEV_PUBLIC = `${DEV_ORIGIN}/storage/v1/object/public/`;
 
 const local = createLocalDb();
 afterAll(() => local.close());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("devApiOrigin", () => {
   it("accepts the dev project", () => {
@@ -60,9 +64,6 @@ describe("devDatabaseUrl", () => {
   it("rebuilds the dev session pooler URL and keeps the password encoding", () => {
     const url = `postgresql://postgres.${DEV}:p%40ss@${POOLER}:5432/postgres`;
     expect(devDatabaseUrl(pooler(`postgres.${DEV}`))).toBe(url);
-    expect(
-      devDatabaseUrl(pooler(`postgres.${DEV}`, POOLER, ":5432/postgres?sslmode=require")),
-    ).toBe(url);
   });
 
   it.each([
@@ -76,6 +77,8 @@ describe("devDatabaseUrl", () => {
     ["two hosts", pooler(`postgres.${DEV}`, `${POOLER},${PROD}.evil.com`)],
     ["a host query", pooler(`postgres.${DEV}`, POOLER, ":5432/postgres?host=evil.com")],
     ["a user query", pooler(`postgres.${DEV}`, POOLER, `:5432/postgres?user=postgres.${PROD}`)],
+    ["an sslmode query", pooler(`postgres.${DEV}`, POOLER, ":5432/postgres?sslmode=disable")],
+    ["no port", pooler(`postgres.${DEV}`, POOLER, "/postgres")],
     ["the transaction pooler", pooler(`postgres.${DEV}`, POOLER, ":6543/postgres")],
     ["another database", pooler(`postgres.${DEV}`, POOLER, ":5432/other")],
     ["the local stack", "postgresql://postgres:postgres@127.0.0.1:54322/postgres"],
@@ -98,24 +101,20 @@ describe("devDatabaseUrl", () => {
 
 describe("the command", () => {
   it("refuses a production target before it does anything else", () => {
-    const run = spawnSync(
-      process.execPath,
-      ["scripts/copy-prod-to-dev.ts", "copy", "missing.json"],
-      {
-        cwd: new URL("..", import.meta.url),
-        env: {
-          ...Object.fromEntries(
-            ["PATH", "Path", "SystemRoot"].flatMap((name) =>
-              process.env[name] === undefined ? [] : [[name, process.env[name]]],
-            ),
+    const run = spawnSync(process.execPath, ["scripts/copy-prod-to-dev.ts"], {
+      cwd: new URL("..", import.meta.url),
+      env: {
+        ...Object.fromEntries(
+          ["PATH", "Path", "SystemRoot"].flatMap((name) =>
+            process.env[name] === undefined ? [] : [[name, process.env[name]]],
           ),
-          DEV_SUPABASE_URL: `https://${PROD}.supabase.co`,
-          DEV_SUPABASE_KEY: "key",
-          DEV_DATABASE_URL: `postgresql://postgres.${PROD}:hunter2@${POOLER}:5432/postgres`,
-        },
-        encoding: "utf8",
+        ),
+        DEV_SUPABASE_URL: `https://${PROD}.supabase.co`,
+        DEV_SUPABASE_KEY: "key",
+        DEV_DATABASE_URL: `postgresql://postgres.${PROD}:hunter2@${POOLER}:5432/postgres`,
       },
-    );
+      encoding: "utf8",
+    });
     expect(run.status).toBe(1);
     expect(run.stderr.trim()).toBe(`DEV_SUPABASE_URL must be https://${DEV}.supabase.co.`);
     expect(run.stdout).toBe("");
@@ -141,6 +140,8 @@ describe("rewriteLink", () => {
     ["a path that leaves the bucket", `${PROD_PUBLIC}media/../../../auth/v1/x`],
     ["an encoded path that leaves the bucket", `${PROD_PUBLIC}media/%2e%2e/x`],
     ["a query", `${PROD_PUBLIC}media/a.mp4?download=1`],
+    ["a trailing dot on the host", `${PROD_PUBLIC}media/a.mp4`.replace(".co/", ".co./")],
+    ["a bad escape", `${PROD_PUBLIC}media/a%zz.mp4`],
     ["plain http", `${PROD_PUBLIC}media/a.mp4`.replace("https", "http")],
   ])("refuses %s", (_, link) => {
     expect(() => rewriteLink(link, DEV_ORIGIN)).toThrow("is a production URL, but not");
@@ -276,20 +277,19 @@ describe("copyFile", () => {
   });
 });
 
-describe("replaceRows", () => {
+describe("copy and replaceRows", () => {
   const undo = new Error("undo");
+  type Tx = Parameters<Parameters<typeof local.db.transaction>[0]>[0];
 
   /** Runs `work` in a transaction on the local database, then rolls it back. */
-  async function rolledBack(
-    work: (tx: Parameters<Parameters<typeof local.db.transaction>[0]>[0]) => Promise<void>,
-  ) {
+  async function rolledBack(work: (tx: Tx) => Promise<void>) {
     const run = local.db.transaction(async (tx) => {
       await work(tx);
       throw undo;
     });
     await expect(run).rejects.toBe(undo);
   }
-  const latest = (tx: Pick<typeof local.db, "select">) =>
+  const latest = (tx: Tx) =>
     tx
       .select()
       .from(changelog)
@@ -297,26 +297,80 @@ describe("replaceRows", () => {
       .limit(1);
   const next = () => rewriteRows(parseBundle(bundle()), DEV_ORIGIN);
 
-  it("replaces the rows and adds one changelog row that forces a full bundle", () =>
-    rolledBack(async (tx) => {
-      const before = (await latest(tx))[0]?.version ?? 0;
-      expect(await replaceRows(tx, next(), await readRows(tx))).toBe(true);
+  function stubNetwork({ isPublic = false, saveStatus = 200 } = {}) {
+    const saves: { path: string; rows: unknown }[] = [];
+    const keyedHosts = new Set<string>();
+    let hasBucket = false;
+    const info = { etag: '"abc"', size: 4, content_type: "image/webp", cache_control: "no-cache" };
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const request = new Request(url, init);
+      const { host, pathname } = new URL(request.url);
+      if (request.headers.has("apikey")) keyedHosts.add(host);
+      if (host === "species-database-api.onrender.com") return Response.json(bundle());
+      if (pathname.includes("/object/info/public/")) {
+        return Response.json({ ...info, metadata: { source_etag: '"abc"' } });
+      }
+      if (pathname === "/storage/v1/bucket") {
+        hasBucket = true;
+        return Response.json(await request.json());
+      }
+      if (pathname.startsWith("/storage/v1/bucket/")) {
+        return hasBucket || isPublic
+          ? Response.json({ public: isPublic })
+          : Response.json({ statusCode: "404" }, { status: 400 });
+      }
+      saves.push({ path: pathname, rows: await request.json() });
+      return Response.json({}, { status: saveStatus });
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    return { saves, keyedHosts };
+  }
+  const run = (tx: Tx) => copy(tx, { origin: DEV_ORIGIN, key: "dev-key" });
 
+  it("saves the old rows, replaces them and forces a full bundle on every device", () =>
+    rolledBack(async (tx) => {
+      const before = await readRows(tx);
+      const version = (await latest(tx))[0]?.version ?? 0;
+      const { saves, keyedHosts } = stubNetwork();
+
+      await run(tx);
+
+      expect(saves).toHaveLength(1);
+      expect(saves[0]?.path).toMatch(/^\/storage\/v1\/object\/dev-row-saves\/[\dTZ.-]+\.json$/);
+      expect(saves[0]?.rows).toEqual(before);
+      expect([...keyedHosts]).toEqual([`${DEV}.supabase.co`]);
       expect(await readRows(tx)).toEqual(next());
       expect((await latest(tx))[0]).toMatchObject({
-        version: before + 1,
+        version: version + 1,
         entity_type: "media",
         entity_id: null,
       });
     }));
 
-  it("writes nothing on a second run", () =>
+  it("saves and writes nothing on a second run", () =>
     rolledBack(async (tx) => {
-      await replaceRows(tx, next(), await readRows(tx));
+      const { saves } = stubNetwork();
+      await run(tx);
       const after = await latest(tx);
-      expect(await replaceRows(tx, next(), await readRows(tx))).toBe(false);
+
+      await run(tx);
+
+      expect(saves).toHaveLength(1);
       expect(await latest(tx)).toEqual(after);
+      expect(await readRows(tx)).toEqual(next());
     }));
+
+  it.each([
+    ["the save fails", { saveStatus: 500 }, "The save of the dev rows failed with HTTP 500"],
+    ["the save bucket is public", { isPublic: true }, "bucket must be private"],
+  ])("leaves the rows as they were when %s", (_, network, message) =>
+    rolledBack(async (tx) => {
+      const before = await readRows(tx);
+      stubNetwork(network);
+      await expect(run(tx)).rejects.toThrow(message);
+      expect(await readRows(tx)).toEqual(before);
+    }),
+  );
 
   it("leaves the rows as they were when a write fails", () =>
     rolledBack(async (tx) => {

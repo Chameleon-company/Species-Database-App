@@ -485,12 +485,12 @@ A person with write access to the repository runs it:
 gh workflow run copy-prod-to-dev.yml --ref master
 ```
 
-The workflow does these steps:
+The workflow runs `pnpm copy:prod-to-dev`, which does these steps:
 
 1. It checks that the URLs belong to the dev project, and stops if they do not.
-2. It saves the current dev rows as the artifact `dev-rows-before-copy-<attempt>`, which GitHub keeps for 30 days.
-3. It reads the rows from the public production API.
-4. It copies each media file that the rows use from public production Storage to dev Storage.
+2. It reads the rows from the public production API.
+3. It copies each media file that the rows use from public production Storage to dev Storage.
+4. It saves the current dev rows as a JSON file in the private dev bucket `dev-row-saves`.
 5. It replaces the dev rows in one transaction, and points the media URLs at dev Storage.
 
 It never reads or writes users, sessions, analytics or audit rows, and it never writes to production.
@@ -499,22 +499,25 @@ A run with no new production data changes nothing.
 If a run fails, the dev rows stay as they were.
 Files that the run already copied stay in dev Storage, and the next run skips them.
 It never deletes a file from dev Storage.
+Delete old saves by hand in the dashboard.
 A media link that is not in production Storage, such as a YouTube link, stays as it is.
 
-The secrets live in the GitHub environment `dev`, and no key goes on your machine:
+The secrets live in the GitHub environment `dev`, and no key goes on your machine.
+Set it up in this order:
+
+1. Create the `dev` environment in the repository settings.
+2. Set its deployment branches to `master` only. This stops a workflow on another branch from reading the secrets.
+3. Add these secrets to it:
 
 | Secret | Value |
 | --- | --- |
 | `DEV_SUPABASE_URL` | `https://tdiquvydwzxmtludjmpe.supabase.co` |
 | `DEV_SUPABASE_KEY` | A secret key of the dev project (`sb_secret_...`) |
-| `DEV_DATABASE_URL` | The session pooler URL of the dev project, port 5432, user `postgres.tdiquvydwzxmtludjmpe` |
+| `DEV_DATABASE_URL` | The session pooler URL of the dev project, with no query |
 
-Set the deployment branches of the `dev` environment to `master` only.
-This stops a workflow on another branch from reading the secrets.
-
-To undo a copy, download the artifact from the workflow run.
+To undo a copy, download the save that the workflow log names from dev Storage.
 Open the SQL editor of the dev project.
-Put the content of `dev-rows.json` between the two `$save$` marks in this script, then run it:
+Put the content of the save between the two `$save$` marks in this script, then run it:
 
 ```sql
 begin;

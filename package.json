@@ -10,7 +10,7 @@
     "dev:admin": "pnpm --filter admin dev",
     "dev:field": "pnpm --filter field dev",
     "dev:api": "pnpm --filter api dev",
-    "copy:dev": "node apps/api/scripts/copy-prod-to-dev.ts",
+    "copy:prod-to-dev": "node apps/api/scripts/copy-prod-to-dev.ts",
     "build": "pnpm -r build",
     "lint": "oxlint",
     "preview": "pnpm --filter admin preview",
