@@ -1,8 +1,4 @@
-import { theme } from "./src/styles/tokens.ts";
-
-const sizes = Object.keys(theme).filter((name) => `${name}--line-height` in theme);
+import { fontSizes } from "./src/styles/tokens.ts";
 
 /** The custom font sizes in `src/styles/tokens.ts`, which `cn` merges. */
-export default {
-  extend: { theme: { text: sizes.map((name) => name.replace("text-", "")) } },
-};
+export default { extend: { theme: { text: Object.keys(fontSizes) } } };

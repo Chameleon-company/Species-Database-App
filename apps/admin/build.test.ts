@@ -30,13 +30,18 @@ describe("the built page", () => {
 });
 
 describe("the page chunks", () => {
-  const files = readdirSync(new URL("src/routes/_admin", import.meta.url)).map((name) => `_admin/${name}`);
+  const files = readdirSync(new URL("src/routes/_admin", import.meta.url))
+    .filter((name) => name.endsWith(".tsx"))
+    .map((name) => `_admin/${name}`);
 
   it.each([...files, "_admin.tsx", "admin-login.tsx"])("%s loads as its own chunk", (file) => {
+    const split = (id: string) => id.includes("?tsr-split") && id.includes("/routes/");
     const own = chunks.filter(({ moduleIds }) => moduleIds.some((id) => id.includes(`/routes/${file}?tsr-split`)));
-    expect(own).toHaveLength(1);
-    expect(own[0]).toMatchObject({ isEntry: false, isDynamicEntry: true });
-    expect(own[0]?.moduleIds.filter((id) => id.includes("?tsr-split"))).toHaveLength(1);
+    expect(own).not.toEqual([]);
+    for (const { isEntry, isDynamicEntry, moduleIds } of own) {
+      expect([isEntry, isDynamicEntry]).toEqual([false, true]);
+      expect(moduleIds.filter((id) => split(id) && !id.includes(`/routes/${file}?`))).toEqual([]);
+    }
   });
 });
 

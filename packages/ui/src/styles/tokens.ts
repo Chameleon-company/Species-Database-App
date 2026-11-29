@@ -50,19 +50,26 @@ export const colors = {
 
 export const radius = "0.625rem";
 
-/** The Tailwind theme variables besides the colors. */
+/** The font sizes. `size` is the Tailwind utility `text-<name>`, and the rest are its modifiers. */
+export const fontSizes = {
+  label: {
+    size: "0.6875rem",
+    "line-height": "1.5",
+    "letter-spacing": "0.06em",
+    "font-weight": "700",
+  },
+  compact: { size: "0.8125rem", "line-height": "1.5" },
+  title: {
+    size: "1.625rem",
+    "line-height": "1.2",
+    "letter-spacing": "-0.02em",
+    "font-weight": "700",
+  },
+};
+
+/** The Tailwind theme variables besides the colors and the font sizes. */
 export const theme = {
   "font-sans": '"DM Sans", ui-sans-serif, system-ui, sans-serif',
-  "text-label": "0.6875rem",
-  "text-label--line-height": "1.5",
-  "text-label--letter-spacing": "0.06em",
-  "text-label--font-weight": "700",
-  "text-compact": "0.8125rem",
-  "text-compact--line-height": "1.5",
-  "text-title": "1.625rem",
-  "text-title--line-height": "1.2",
-  "text-title--letter-spacing": "-0.02em",
-  "text-title--font-weight": "700",
   "radius-sm": "calc(var(--radius) - 4px)",
   "radius-md": "calc(var(--radius) - 2px)",
   "radius-lg": "var(--radius)",
