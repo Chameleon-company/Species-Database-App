@@ -7,9 +7,11 @@ import { build, createLogger, createServer, type ViteDevServer } from "vite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tsxDocument } from "./tsx-document.ts";
 
-const root = join(import.meta.dirname, "../fixture");
+const root = join(import.meta.dirname, "../fixture/app");
 
-const options = (file: string) => ({
+const renderPreact = (document: () => unknown) => renderToString(h(document as () => VNode, {}));
+
+const options = (file: string, render = renderPreact) => ({
   root,
   configFile: false as const,
   oxc: { jsx: { runtime: "automatic" as const, importSource: "preact" } },
@@ -17,13 +19,17 @@ const options = (file: string) => ({
     tsxDocument({
       file: join(root, file),
       jsxImportSource: "preact",
-      render: (document) => renderToString(h(document as () => VNode, {})),
+      render,
     }),
   ],
 });
 
-const buildPage = async (file: string) => {
-  const result = await build({ ...options(file), logLevel: "silent", build: { write: false } });
+const buildPage = async (file: string, render = renderPreact) => {
+  const result = await build({
+    ...options(file, render),
+    logLevel: "silent",
+    build: { write: false },
+  });
   const { output } = [result].flat()[0] as Extract<typeof result, { output: unknown }>;
   const page = output.find(({ fileName }) => fileName === "index.html");
   return page?.type === "asset" ? String(page.source) : undefined;
@@ -44,8 +50,12 @@ describe("build", () => {
     );
   });
 
-  it("fails when a header element stands in for the head", async () => {
-    await expect(buildPage("headless.tsx")).rejects.toThrow("rendered a page with no head");
+  it.each([
+    ["head", '<header></header><body><script type="module" src="/src/main.tsx"></script></body>'],
+    ["body", '<head></head><bodyguard><script type="module" src="/src/main.tsx"></script>'],
+    ["module script", '<head><link type="module"></head><body><script></script></body>'],
+  ])("fails when another element stands in for the %s", async (part, page) => {
+    await expect(buildPage("document.tsx", () => page)).rejects.toThrow(`with no ${part}`);
   });
 
   it("fails when the page file does not exist", async () => {
@@ -102,11 +112,12 @@ describe("dev server", () => {
   };
 
   it("leaves a change to a module that the page does not import to Vite", async () => {
-    const { get, sent } = await start("document.tsx");
+    const { server, get, sent } = await start("document.tsx");
     await get("/");
+    const changed = new Promise<string>((resolve) => server.watcher.on("change", resolve));
     const now = new Date();
     utimesSync(join(root, "src/counter.tsx"), now, new Date(now.getTime() + 1_000));
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(await changed).toBe(join(root, "src/counter.tsx"));
     expect(sent).not.toHaveBeenCalledWith({ type: "full-reload" });
   });
 
@@ -149,7 +160,14 @@ describe("dev server", () => {
     expect(errors.join()).toContain("no module script");
   });
 
-  it.each(["document.tsx", "title.ts"])("reloads the page when %s changes", async (name) => {
+  it("reloads a page that does not render when any file changes", async () => {
+    const { server, get, sent } = await start("broken.tsx");
+    await get("/");
+    server.watcher.emit("add", join(root, "new.ts"));
+    expect(sent).toHaveBeenCalledWith({ type: "full-reload" });
+  });
+
+  it.each(["document.tsx", "../title.ts"])("reloads the page when %s changes", async (name) => {
     const { get, sent } = await start("document.tsx");
     await get("/");
     const now = new Date();

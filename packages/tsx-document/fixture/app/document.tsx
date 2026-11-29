@@ -1,4 +1,4 @@
-import { title } from "./title.ts";
+import { title } from "../title.ts";
 
 export default () => (
   <html lang="en">

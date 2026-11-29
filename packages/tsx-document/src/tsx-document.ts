@@ -16,26 +16,30 @@ const parts = [
 /**
  * Renders `index.html` from the default export of `file`. The build and the dev server read it as
  * the entry page. Throws when the output has no head, no body or no module script. The dev server
- * reloads the page when `file` or a module it imports by path changes. A package import stays as first
- * loaded until the server restarts.
+ * reloads the page when `file` or a module it imports by path changes, and on any file change
+ * while the page does not render. A package import stays as first loaded until a restart.
  */
 export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin {
   let config: ResolvedConfig;
   let id = "";
   let watch: (files: string[]) => void = () => undefined;
   const watched = new Set([normalizePath(file)]);
+  let broken = false;
   const html = async () => {
+    broken = true;
     const { module, dependencies } = await runnerImport<{ default: () => unknown }>(file, {
       configFile: false,
       root: config.root,
       resolve: { alias: config.resolve.alias },
       oxc: { jsx: { runtime: "automatic", importSource: jsxImportSource } },
     });
-    for (const dependency of dependencies) watched.add(normalizePath(dependency));
-    watch([...watched]);
+    const added = dependencies.map(normalizePath).filter((path) => !watched.has(path));
+    for (const path of added) watched.add(path);
+    watch(added);
     const output = `<!doctype html>${render(module.default)}`;
     for (const [part, pattern] of parts)
       if (!pattern.test(output)) throw new Error(`${file} rendered a page with no ${part}`);
+    broken = false;
     return output;
   };
   return {
@@ -52,9 +56,10 @@ export function tsxDocument({ file, jsxImportSource, render }: Options): Plugin 
     configureServer(server) {
       watch = (files) => server.watcher.add(files);
       watch([file]);
-      server.watcher.on("change", (path) => {
-        if (watched.has(normalizePath(path))) server.ws.send({ type: "full-reload" });
-      });
+      const reload = (path: string) => {
+        if (broken || watched.has(normalizePath(path))) server.ws.send({ type: "full-reload" });
+      };
+      server.watcher.on("change", reload).on("add", reload);
       return () => {
         server.middlewares.use(async (req, res, next) => {
           const isRead = req.method === "GET" || req.method === "HEAD";
