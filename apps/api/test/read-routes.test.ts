@@ -359,6 +359,18 @@ describe("a path or a method that no route has", () => {
   });
 });
 
+describe("every GET route", () => {
+  it("answers 405 to other methods and 200 to OPTIONS", async () => {
+    const app = createApp({ db: local.db });
+    const paths = new Set(app.routes.filter((r) => r.method === "GET").map((r) => r.path));
+    expect(paths.size).toBeGreaterThan(4);
+    for (const path of paths) {
+      expect([path, (await app.request(path, { method: "POST" })).status]).toEqual([path, 405]);
+      expect([path, (await app.request(path, { method: "OPTIONS" })).status]).toEqual([path, 200]);
+    }
+  });
+});
+
 describe("database errors", () => {
   const offline = createDb("postgresql://postgres:postgres@%2Fnonexistent-socket-dir/postgres");
   afterAll(() => offline.close());
@@ -449,13 +461,21 @@ describe("CORS", () => {
     },
   );
 
-  it("a database error has Vary: Origin for every origin", async () => {
+  it("a database error answers 500 with Vary: Origin for every origin", async () => {
     const offline = createDb("postgresql://postgres:postgres@%2Fnonexistent-socket-dir/postgres");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const target = createApp({ db: offline.db, corsOrigins: [ORIGIN] });
-      for (const [method, , vary] of await varies(target, "/api/bundle")) {
-        expect([method, vary]).toEqual([method, expect.stringContaining("Origin")]);
+      for (const origin of [ORIGIN, "https://evil.example", undefined]) {
+        const res = await target.request("/api/bundle", {
+          headers: origin ? { Origin: origin } : {},
+        });
+        expect(res.status).toBe(500);
+        expect(await res.json()).toEqual({ error: "internal server error", type: "APIError" });
+        expect([origin, res.headers.get("vary")]).toEqual([
+          origin,
+          expect.stringContaining("Origin"),
+        ]);
       }
     } finally {
       log.mockRestore();
