@@ -1,4 +1,3 @@
-
 import {
   isWebGPUSupported,
   loadAndCompile,
@@ -17,28 +16,85 @@ export type SpeciesPrediction = {
   inferenceTimeMs: number;
 };
 
-const MODEL_URL = "/litert/species_detector_mobilenetv2_batch1.tflite";
+const MODEL_URL = "/species_detector_mobilenetv2.tflite";
 const WASM_DIRECTORY = "/litert/";
 
 const IMAGE_SIZE = 224;
-const CONFIDENCE_THRESHOLD = 0.95;
-
-const SPECIES_LABELS = [
-  "Casuarina_equisetifolia",
-  "Swietenia_Macrophylla",
-  "Tectona_Grandis",
-];
+const CONFIDENCE_THRESHOLD = __AI_CONFIDENCE_THRESHOLD__;
+const CONFIDENCE_COMPARISON_TOLERANCE = 1e-7;
 
 let runtimePromise: ReturnType<typeof loadLiteRt> | undefined;
+let labelsPromise: Promise<string[]> | undefined;
 
 const modelPromises = new Map<InferenceBackend, Promise<CompiledModel>>();
+
+async function getLabels(): Promise<string[]> {
+  labelsPromise ??= fetch("/class_labels.txt")
+    .then(async (response) => {
+      if (!response.ok) {
+        throw new Error(`Could not load class labels: HTTP ${response.status}.`);
+      }
+
+      const contents = await response.text();
+      const indexedLabels = new Map<number, string>();
+
+      for (const [lineNumber, rawLine] of contents.split(/\r?\n/).entries()) {
+        const line = rawLine.trim();
+
+        if (!line) {
+          continue;
+        }
+
+        const separator = line.indexOf(":");
+        const rawIndex = separator < 0 ? "" : line.slice(0, separator);
+        const label = separator < 0 ? "" : line.slice(separator + 1).trim();
+        const index = Number(rawIndex);
+
+        if (
+          separator < 0 ||
+          !/^\d+$/.test(rawIndex) ||
+          !Number.isSafeInteger(index) ||
+          !label ||
+          index < 0
+        ) {
+          throw new Error(`Invalid class label entry on line ${lineNumber + 1}.`);
+        }
+
+        if (indexedLabels.has(index)) {
+          throw new Error(`Duplicate class index ${index} in class labels.`);
+        }
+
+        indexedLabels.set(index, label);
+      }
+
+      const indices = [...indexedLabels.keys()].sort((a, b) => a - b);
+
+      if (indices.length === 0 || indices.some((index, position) => index !== position)) {
+        throw new Error("Class label indices must be consecutive and begin at zero.");
+      }
+
+      return indices.map((index) => indexedLabels.get(index)!);
+    })
+    .catch((error: unknown) => {
+      labelsPromise = undefined;
+      throw error;
+    });
+
+  return labelsPromise;
+}
 
 async function getModel(backend: InferenceBackend): Promise<CompiledModel> {
   if (backend === "webgpu" && !isWebGPUSupported()) {
     throw new Error("WebGPU is not supported by this browser.");
   }
 
-  runtimePromise ??= loadLiteRt(WASM_DIRECTORY);
+  if (!runtimePromise) {
+    runtimePromise = loadLiteRt(WASM_DIRECTORY).catch((error: unknown) => {
+      runtimePromise = undefined;
+      throw error;
+    });
+  }
+
   await runtimePromise;
 
   let modelPromise = modelPromises.get(backend);
@@ -50,12 +106,14 @@ async function getModel(backend: InferenceBackend): Promise<CompiledModel> {
     modelPromises.set(backend, modelPromise);
   }
 
-  return modelPromise;
+  try {
+    return await modelPromise;
+  } catch (error) {
+    modelPromises.delete(backend);
+    throw error;
+  }
 }
 
-/**
- * Reads an image with its EXIF orientation applied and extracts RGB pixels.
- */
 async function readImagePixels(file: File): Promise<{
   pixels: Uint8ClampedArray;
   width: number;
@@ -63,6 +121,8 @@ async function readImagePixels(file: File): Promise<{
 }> {
   const bitmap = await createImageBitmap(file, {
     imageOrientation: "from-image",
+    colorSpaceConversion: "none",
+    premultiplyAlpha: "none",
   });
 
   try {
@@ -80,12 +140,7 @@ async function readImagePixels(file: File): Promise<{
 
     context.drawImage(bitmap, 0, 0);
 
-    const imageData = context.getImageData(
-      0,
-      0,
-      bitmap.width,
-      bitmap.height,
-    );
+    const imageData = context.getImageData(0, 0, bitmap.width, bitmap.height);
 
     return {
       pixels: imageData.data,
@@ -97,37 +152,25 @@ async function readImagePixels(file: File): Promise<{
   }
 }
 
-/**
- * Resizes RGB image data using half-pixel-centre bilinear interpolation.
- * Output values are RGB float32 values scaled to [0, 1].
- */
 function preprocessImage(
   pixels: Uint8ClampedArray,
   sourceWidth: number,
   sourceHeight: number,
 ): Float32Array {
-  const output = new Float32Array(
-    IMAGE_SIZE * IMAGE_SIZE * 3,
-  );
+  const output = new Float32Array(IMAGE_SIZE * IMAGE_SIZE * 3);
 
   const scaleX = sourceWidth / IMAGE_SIZE;
   const scaleY = sourceHeight / IMAGE_SIZE;
 
   for (let y = 0; y < IMAGE_SIZE; y++) {
-    const sourceY = Math.max(
-      (y + 0.5) * scaleY - 0.5,
-      0,
-    );
+    const sourceY = Math.max((y + 0.5) * scaleY - 0.5, 0);
 
     const y0 = Math.floor(sourceY);
     const y1 = Math.min(y0 + 1, sourceHeight - 1);
     const yWeight = sourceY - y0;
 
     for (let x = 0; x < IMAGE_SIZE; x++) {
-      const sourceX = Math.max(
-        (x + 0.5) * scaleX - 0.5,
-        0,
-      );
+      const sourceX = Math.max((x + 0.5) * scaleX - 0.5, 0);
 
       const x0 = Math.floor(sourceX);
       const x1 = Math.min(x0 + 1, sourceWidth - 1);
@@ -142,16 +185,12 @@ function preprocessImage(
 
       for (let channel = 0; channel < 3; channel++) {
         const top =
-          pixels[topLeft + channel] * (1 - xWeight) +
-          pixels[topRight + channel] * xWeight;
+          pixels[topLeft + channel] * (1 - xWeight) + pixels[topRight + channel] * xWeight;
 
         const bottom =
-          pixels[bottomLeft + channel] * (1 - xWeight) +
-          pixels[bottomRight + channel] * xWeight;
+          pixels[bottomLeft + channel] * (1 - xWeight) + pixels[bottomRight + channel] * xWeight;
 
-        const value =
-          top * (1 - yWeight) +
-          bottom * yWeight;
+        const value = top * (1 - yWeight) + bottom * yWeight;
 
         output[outputIndex + channel] = value / 255;
       }
@@ -161,14 +200,11 @@ function preprocessImage(
   return output;
 }
 
-/**
- * Classifies an image using the locally loaded LiteRT model.
- */
 export async function classifyImage(
   file: File,
   backend: InferenceBackend = "wasm",
 ): Promise<SpeciesPrediction> {
-  const model = await getModel(backend);
+  const [model, labels] = await Promise.all([getModel(backend), getLabels()]);
 
   const inputDetails = model.getInputDetails();
   const outputDetails = model.getOutputDetails();
@@ -186,23 +222,12 @@ export async function classifyImage(
     inputShape[2] !== IMAGE_SIZE ||
     inputShape[3] !== 3
   ) {
-    throw new Error(
-      `Unexpected model input shape: ${inputShape.join(" × ")}`,
-    );
+    throw new Error(`Unexpected model input shape: ${inputShape.join(" x ")}`);
   }
 
   const image = await readImagePixels(file);
-
-  const inputData = preprocessImage(
-    image.pixels,
-    image.width,
-    image.height,
-  );
-
-  const inputTensor = new Tensor(
-    inputData,
-    [1, IMAGE_SIZE, IMAGE_SIZE, 3],
-  );
+  const inputData = preprocessImage(image.pixels, image.width, image.height);
+  const inputTensor = new Tensor(inputData, [1, IMAGE_SIZE, IMAGE_SIZE, 3]);
 
   let outputTensors: Tensor[] = [];
   let cpuOutputTensor: Tensor | undefined;
@@ -212,24 +237,19 @@ export async function classifyImage(
 
     outputTensors = await model.run(inputTensor);
 
-    const inferenceTimeMs = performance.now() - startTime;
-
     const outputTensor = outputTensors[0];
 
     if (!outputTensor) {
       throw new Error("The model returned no output tensor.");
     }
 
-    // Copy the output from the inference backend into WASM memory.
-    // This allows us to safely read it as a JavaScript TypedArray.
     cpuOutputTensor = await outputTensor.copyTo("wasm");
 
+    const inferenceTimeMs = performance.now() - startTime;
     const scores = cpuOutputTensor.toTypedArray();
 
-    if (scores.length !== SPECIES_LABELS.length) {
-      throw new Error(
-        `Expected ${SPECIES_LABELS.length} prediction scores, received ${scores.length}.`,
-      );
+    if (scores.length !== labels.length) {
+      throw new Error(`Expected ${labels.length} prediction scores, received ${scores.length}.`);
     }
 
     let bestIndex = 0;
@@ -243,15 +263,14 @@ export async function classifyImage(
     const confidence = Number(scores[bestIndex]);
 
     return {
-      species: SPECIES_LABELS[bestIndex],
+      species: labels[bestIndex],
       confidence,
-      uncertain: confidence < CONFIDENCE_THRESHOLD,
+      uncertain: confidence < CONFIDENCE_THRESHOLD - CONFIDENCE_COMPARISON_TOLERANCE,
       backend,
       inferenceTimeMs,
     };
   } finally {
     inputTensor.delete();
-
     cpuOutputTensor?.delete();
 
     for (const tensor of outputTensors) {

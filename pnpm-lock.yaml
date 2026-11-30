@@ -290,7 +290,7 @@ importers:
   apps/field:
     dependencies:
       '@litertjs/core':
-        specifier: ^2.6.0
+        specifier: 2.6.0
         version: 2.6.0
       preact:
         specifier: ^11.2.0

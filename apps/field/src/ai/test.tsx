@@ -1,129 +1,101 @@
-
 import { render } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import {
   classifyImage,
   type InferenceBackend,
   type SpeciesPrediction,
 } from "./species-classifier.ts";
 
-const SERVER_BASELINE: Record<
-  string,
-  {
-    expected: string;
-    server: string;
-    confidence: number;
-    uncertain: boolean;
+type EvaluationRow = {
+  fileName: string;
+  expected: string;
+  server: string;
+  serverConfidence: number;
+  serverUncertain: boolean;
+};
+
+type BackendResults = Record<InferenceBackend, Record<string, SpeciesPrediction>>;
+
+function parseCsvLine(line: string): string[] {
+  const fields: string[] = [];
+  let field = "";
+  let insideQuotes = false;
+
+  for (let index = 0; index < line.length; index++) {
+    const character = line[index];
+
+    if (character === '"') {
+      if (insideQuotes && line[index + 1] === '"') {
+        field += '"';
+        index++;
+      } else {
+        insideQuotes = !insideQuotes;
+      }
+    } else if (character === "," && !insideQuotes) {
+      fields.push(field);
+      field = "";
+    } else {
+      field += character;
+    }
   }
-> = {
-  "Copy_of_Copy_of_IMG_1351.webp": {
-    expected: "Casuarina_equisetifolia",
-    server: "Casuarina_equisetifolia",
-    confidence: 0.999760,
-    uncertain: false,
-  },
-  "Copy_of_Copy_of_IMG_1352.webp": {
-    expected: "Casuarina_equisetifolia",
-    server: "Casuarina_equisetifolia",
-    confidence: 0.999964,
-    uncertain: false,
-  },
-  "Copy_of_Copy_of_IMG_1985.webp": {
-    expected: "Casuarina_equisetifolia",
-    server: "Casuarina_equisetifolia",
-    confidence: 0.999648,
-    uncertain: false,
-  },
-  "Copy_of_IMG_0565.webp": {
-    expected: "Casuarina_equisetifolia",
-    server: "Casuarina_equisetifolia",
-    confidence: 0.544132,
-    uncertain: true,
-  },
-  "Copy_of_Copy_of_IMG_0680.webp": {
-    expected: "Swietenia_Macrophylla",
-    server: "Casuarina_equisetifolia",
-    confidence: 0.996860,
-    uncertain: false,
-  },
-  "Copy_of_IMG_0755.webp": {
-    expected: "Swietenia_Macrophylla",
-    server: "Swietenia_Macrophylla",
-    confidence: 0.971313,
-    uncertain: false,
-  },
-  "Copy_of_Mahogony_fruit.webp": {
-    expected: "Swietenia_Macrophylla",
-    server: "Tectona_Grandis",
-    confidence: 0.997386,
-    uncertain: false,
-  },
-  "Copy_of_Untitled_3000_x_2000_px_3.webp": {
-    expected: "Swietenia_Macrophylla",
-    server: "Swietenia_Macrophylla",
-    confidence: 0.899986,
-    uncertain: true,
-  },
-  "01.webp": {
-    expected: "Tectona_Grandis",
-    server: "Swietenia_Macrophylla",
-    confidence: 0.946584,
-    uncertain: true,
-  },
-  "02.webp": {
-    expected: "Tectona_Grandis",
-    server: "Swietenia_Macrophylla",
-    confidence: 0.871466,
-    uncertain: true,
-  },
-  "Copy_of_IMG_0156.webp": {
-    expected: "Tectona_Grandis",
-    server: "Casuarina_equisetifolia",
-    confidence: 0.923327,
-    uncertain: true,
-  },
-  "Copy_of_IMG_0160.webp": {
-    expected: "Tectona_Grandis",
-    server: "Swietenia_Macrophylla",
-    confidence: 0.577964,
-    uncertain: true,
-  },
-};
 
-const ANDROID_FILENAME_MAP: Record<string, string> = {
-  "34.webp": "Copy_of_IMG_0160.webp",
-  "50.webp": "Copy_of_IMG_0160.webp",
-  "27.webp": "Copy_of_IMG_0755.webp",
-  "33.webp": "Copy_of_IMG_0156.webp",
-  "32.webp": "02.webp",
-  "47.webp": "01.webp",
-  "28.webp": "Copy_of_Mahogony_fruit.webp",
-  "45.webp": "Copy_of_Untitled_3000_x_2000_px_3.webp",
-  "43.webp": "Copy_of_IMG_0755.webp",
-  "26.webp": "Copy_of_Copy_of_IMG_0680.webp",
-  "29.webp": "Copy_of_Untitled_3000_x_2000_px_3.webp",
-  "38.webp": "Copy_of_Copy_of_IMG_1352.webp",
-  "51.webp": "Copy_of_Copy_of_IMG_1351.webp",
-  "22.webp": "Copy_of_Copy_of_IMG_1352.webp",
-  "39.webp": "Copy_of_Copy_of_IMG_1985.webp",
-  "24.webp": "Copy_of_IMG_0565.webp",
-  "48.webp": "02.webp",
-  "21.webp": "Copy_of_Copy_of_IMG_1351.webp",
-  "40.webp": "Copy_of_IMG_0565.webp",
-};
-
-function getBaseline(file: File) {
-  const originalFilename = ANDROID_FILENAME_MAP[file.name] ?? file.name;
-  return SERVER_BASELINE[originalFilename];
+  fields.push(field);
+  return fields;
 }
 
-type BackendResults = Record<
-  InferenceBackend,
-  Record<string, SpeciesPrediction>
->;
+function parseEvaluationCsv(contents: string): EvaluationRow[] {
+  const lines = contents.trim().split(/\r?\n/);
 
-function TestApp() {
-  const [files, setFiles] = useState<File[]>([]);
+  if (lines.length < 2) {
+    throw new Error("The evaluation CSV contains no image records.");
+  }
+
+  const headers = parseCsvLine(lines[0]);
+
+  const requiredColumns = [
+    "file_name",
+    "expected_label",
+    "predicted_label",
+    "confidence",
+    "uncertain",
+  ];
+
+  const columnIndices = requiredColumns.map((column) => headers.indexOf(column));
+
+  if (columnIndices.some((index) => index < 0)) {
+    throw new Error("The evaluation CSV is missing one or more required columns.");
+  }
+
+  const [fileIndex, expectedIndex, predictedIndex, confidenceIndex, uncertainIndex] = columnIndices;
+
+  return lines
+    .slice(1)
+    .filter((line) => line.trim())
+    .map((line) => {
+      const fields = parseCsvLine(line);
+      const confidence = Number(fields[confidenceIndex]);
+
+      if (
+        !fields[fileIndex] ||
+        !fields[expectedIndex] ||
+        !fields[predictedIndex] ||
+        !Number.isFinite(confidence)
+      ) {
+        throw new Error(`Invalid evaluation CSV record: ${line}`);
+      }
+
+      return {
+        fileName: fields[fileIndex],
+        expected: fields[expectedIndex],
+        server: fields[predictedIndex],
+        serverConfidence: confidence,
+        serverUncertain: fields[uncertainIndex].toLowerCase() === "true",
+      };
+    });
+}
+
+export function TestApp() {
+  const [evaluationRows, setEvaluationRows] = useState<EvaluationRow[]>([]);
   const [backend, setBackend] = useState<InferenceBackend>("wasm");
   const [results, setResults] = useState<BackendResults>({
     wasm: {},
@@ -131,42 +103,99 @@ function TestApp() {
   });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [dataLoading, setDataLoading] = useState(true);
   const [progress, setProgress] = useState("");
 
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadEvaluationData() {
+      try {
+        const response = await fetch("/__evaluation_results.csv");
+
+        if (!response.ok) {
+          throw new Error(`Could not load evaluation CSV: HTTP ${response.status}.`);
+        }
+
+        const contents = await response.text();
+        const rows = parseEvaluationCsv(contents);
+
+        if (rows.length !== 12) {
+          throw new Error(`Expected 12 evaluation images, but found ${rows.length}.`);
+        }
+
+        if (!cancelled) {
+          setEvaluationRows(rows);
+          setProgress("Loaded all 12 evaluation records.");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Could not load evaluation data.");
+        }
+      } finally {
+        if (!cancelled) {
+          setDataLoading(false);
+        }
+      }
+    }
+
+    void loadEvaluationData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   async function handleClassify() {
-    if (files.length !== 12 || loading) return;
+    if (evaluationRows.length !== 12 || loading) {
+      return;
+    }
 
     setLoading(true);
     setError(null);
     setProgress("");
 
+    setResults((previous) => ({
+      ...previous,
+      [backend]: {},
+    }));
+
     const failures: string[] = [];
+    let completed = 0;
 
-    for (let index = 0; index < files.length; index++) {
-      const file = files[index];
-
-      setProgress(`Classifying ${index + 1} of 12: ${file.name}`);
+    for (const row of evaluationRows) {
+      setProgress(`Loading and classifying ${completed + 1} of 12: ${row.fileName}`);
 
       try {
+        const imageUrl = `/__evaluation/${encodeURIComponent(row.expected)}/${encodeURIComponent(row.fileName)}`;
+        const response = await fetch(imageUrl);
+
+        if (!response.ok) {
+          throw new Error(`Could not load image: HTTP ${response.status}.`);
+        }
+
+        const blob = await response.blob();
+        const file = new File([blob], row.fileName, {
+          type: blob.type || "image/webp",
+        });
+
         const prediction = await classifyImage(file, backend);
 
         setResults((previous) => ({
           ...previous,
           [backend]: {
             ...previous[backend],
-            [file.name]: prediction,
+            [row.fileName]: prediction,
           },
         }));
+
+        completed++;
       } catch (err) {
-        failures.push(
-          `${file.name}: ${
-            err instanceof Error ? err.message : "Unknown error"
-          }`,
-        );
+        failures.push(`${row.fileName}: ${err instanceof Error ? err.message : "Unknown error"}`);
       }
     }
 
-    setProgress("Finished processing selected images.");
+    setProgress(`Finished: ${completed} of 12 images classified.`);
 
     if (failures.length > 0) {
       setError(failures.join("\n"));
@@ -178,23 +207,20 @@ function TestApp() {
   const backendResults = results[backend];
   const completedCount = Object.keys(backendResults).length;
 
-  const serverMatches = files.filter((file) => {
-    const prediction = backendResults[file.name];
-    const baseline = getBaseline(file);
-
-    return prediction && baseline && prediction.species === baseline.server;
+  const serverMatches = evaluationRows.filter((row) => {
+    const prediction = backendResults[row.fileName];
+    return prediction && prediction.species === row.server;
   }).length;
 
-  const rows = files.map((file) => ({
-    file,
-    baseline: getBaseline(file),
-    prediction: backendResults[file.name],
+  const rows = evaluationRows.map((row) => ({
+    ...row,
+    prediction: backendResults[row.fileName],
   }));
 
   return (
     <main
       style={{
-        maxWidth: "1200px",
+        maxWidth: "1400px",
         margin: "30px auto",
         padding: "20px",
         fontFamily: "Arial, sans-serif",
@@ -203,43 +229,21 @@ function TestApp() {
       <h1>LiteRT Species Classifier</h1>
 
       <p>
-        Compare browser-based WASM and WebGPU predictions against the
-        Flask server baseline using 12 production images.
+        Compare browser-based WASM and WebGPU predictions against the Flask server baseline using 12
+        production evaluation images.
       </p>
 
       <section style={{ marginTop: "24px" }}>
-        <h3>1. Select the 12 production images</h3>
+        <h3>1. Evaluation dataset</h3>
 
-        <input
-          type="file"
-          accept="image/*"
-          multiple
-          onChange={(event) => {
-            const selected = Array.from(
-              event.currentTarget.files ?? [],
-            );
-
-            setFiles(selected);
-            setResults({ wasm: {}, webgpu: {} });
-            setError(null);
-            setProgress("");
-          }}
-        />
-
-        <p>
-          Selected: {files.length} / 12 images
-        </p>
-
-        {files.length !== 12 && (
-          <p style={{ color: "#b45309" }}>
-            Please select exactly 12 images.
-          </p>
-        )}
-
-        {files.length === 12 && (
+        {dataLoading ? (
+          <p>Loading evaluation records...</p>
+        ) : evaluationRows.length === 12 ? (
           <p style={{ color: "green" }}>
-            All 12 images selected.
+            Loaded all 12 evaluation records from the Flask evaluation CSV.
           </p>
+        ) : (
+          <p style={{ color: "#b45309" }}>Evaluation records could not be loaded.</p>
         )}
       </section>
 
@@ -250,9 +254,7 @@ function TestApp() {
           value={backend}
           disabled={loading}
           onChange={(event) => {
-            setBackend(
-              event.currentTarget.value as InferenceBackend,
-            );
+            setBackend(event.currentTarget.value as InferenceBackend);
             setError(null);
           }}
         >
@@ -264,7 +266,7 @@ function TestApp() {
 
         <button
           type="button"
-          disabled={files.length !== 12 || loading}
+          disabled={evaluationRows.length !== 12 || loading || dataLoading}
           onClick={handleClassify}
           style={{
             marginTop: "16px",
@@ -276,11 +278,7 @@ function TestApp() {
         </button>
       </section>
 
-      {progress && (
-        <p style={{ marginTop: "20px" }}>
-          {progress}
-        </p>
-      )}
+      {progress && <p style={{ marginTop: "20px" }}>{progress}</p>}
 
       {error && (
         <pre
@@ -299,9 +297,7 @@ function TestApp() {
         <section style={{ marginTop: "30px" }}>
           <h2>{backend.toUpperCase()} Results</h2>
 
-          <p>
-            Completed: {completedCount} / 12
-          </p>
+          <p>Completed: {completedCount} / 12</p>
 
           <p>
             Matches with Flask server: {serverMatches} / {completedCount}
@@ -321,11 +317,13 @@ function TestApp() {
                   {[
                     "Image",
                     "Expected species",
-                    "Server prediction",
+                    "Flask prediction",
+                    "Flask confidence",
+                    "Flask uncertain",
                     "Browser prediction",
-                    "Confidence",
-                    "Uncertain",
-                    "Time (ms)",
+                    "Browser confidence",
+                    "Browser uncertain",
+                    "Inference time (ms)",
                     "Server match",
                   ].map((heading) => (
                     <th
@@ -342,48 +340,46 @@ function TestApp() {
               </thead>
 
               <tbody>
-                {rows.map(({ file, baseline, prediction }) => (
-                  <tr key={file.name}>
+                {rows.map((row) => (
+                  <tr key={row.fileName}>
                     <td style={{ padding: "10px", borderBottom: "1px solid #ddd" }}>
-                      {file.name}
+                      {row.fileName}
                     </td>
 
                     <td style={{ padding: "10px", borderBottom: "1px solid #ddd" }}>
-                      {baseline?.expected ?? "Unknown"}
+                      {row.expected}
                     </td>
 
                     <td style={{ padding: "10px", borderBottom: "1px solid #ddd" }}>
-                      {baseline?.server ?? "Unknown"}
+                      {row.server}
                     </td>
 
                     <td style={{ padding: "10px", borderBottom: "1px solid #ddd" }}>
-                      {prediction?.species ?? "Pending"}
+                      {(row.serverConfidence * 100).toFixed(2)}%
                     </td>
 
                     <td style={{ padding: "10px", borderBottom: "1px solid #ddd" }}>
-                      {prediction
-                        ? `${(prediction.confidence * 100).toFixed(2)}%`
-                        : "-"}
+                      {row.serverUncertain ? "Yes" : "No"}
                     </td>
 
                     <td style={{ padding: "10px", borderBottom: "1px solid #ddd" }}>
-                      {prediction
-                        ? prediction.uncertain ? "Yes" : "No"
-                        : "-"}
+                      {row.prediction?.species ?? "Pending"}
                     </td>
 
                     <td style={{ padding: "10px", borderBottom: "1px solid #ddd" }}>
-                      {prediction
-                        ? prediction.inferenceTimeMs.toFixed(2)
-                        : "-"}
+                      {row.prediction ? `${(row.prediction.confidence * 100).toFixed(2)}%` : "-"}
                     </td>
 
                     <td style={{ padding: "10px", borderBottom: "1px solid #ddd" }}>
-                      {!prediction
-                        ? "-"
-                        : prediction.species === baseline?.server
-                          ? "Yes"
-                          : "No"}
+                      {row.prediction ? (row.prediction.uncertain ? "Yes" : "No") : "-"}
+                    </td>
+
+                    <td style={{ padding: "10px", borderBottom: "1px solid #ddd" }}>
+                      {row.prediction ? row.prediction.inferenceTimeMs.toFixed(2) : "-"}
+                    </td>
+
+                    <td style={{ padding: "10px", borderBottom: "1px solid #ddd" }}>
+                      {!row.prediction ? "-" : row.prediction.species === row.server ? "Yes" : "No"}
                     </td>
                   </tr>
                 ))}
