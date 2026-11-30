@@ -233,6 +233,9 @@ For the same database, each answer is the same as the Flask answer, with these d
   Flask also takes other Unicode digits.
   Flask answers `400` to more than 4300 digits, and gunicorn refuses a long request line first.
   The Hono API answers `500`, as Flask does for a value outside the `integer` range.
+- The row order of `/api/species/incremental` is the database planner's choice on both.
+  The two can order the same rows differently when the table statistics are missing.
+  No client reads the order.
 - `POST /upload-media` is not on the Hono API, which answers `405`.
 - `405` carries an `Allow` header.
   Flask sends none.
