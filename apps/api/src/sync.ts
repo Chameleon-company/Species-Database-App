@@ -11,13 +11,16 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const snapshot = <T>(db: Db, read: (tx: Tx) => Promise<T>) =>
   db.transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" });
 
+const SPACE = "(?:[^\\S\\uFEFF]|\\u0085)*";
+const INTEGER = new RegExp(`^${SPACE}([+-]?\\d+(?:_\\d+)*)${SPACE}$`);
+
 /**
  * The integer in `text`, by the rules of Python's `int()` for ASCII digits: an optional sign,
  * single underscores between digits, and spaces around it. `null` for other text.
  */
 export function parseVersion(text: string | undefined): number | null {
-  const match = /^\s*([+-]?\d+(?:_\d+)*)\s*$/.exec(text ?? "");
-  return match?.[1] ? Number(match[1].replaceAll("_", "")) : null;
+  const digits = INTEGER.exec(text ?? "")?.[1];
+  return digits === undefined ? null : Number(digits.replaceAll("_", ""));
 }
 
 /** Every species and media row, with the latest changelog version. The version is 1 when the changelog is empty. */

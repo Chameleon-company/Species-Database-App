@@ -463,7 +463,7 @@ It also reads `CORS_ORIGINS`.
 `render.yaml` does not set that for this service, and then no browser origin is allowed.
 No traffic goes to it yet.
 The admin and the field app still call the Flask API.
-Keep the admin origin first in `CORS_ORIGINS`, because the API links to the first origin.
+Keep the admin origin first in `CORS_ORIGINS`, because the Flask API links to the first origin.
 `https://localhost` in `CORS_ORIGINS` is the origin of the Capacitor Android app.
 `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` must hold the same OAuth client ID.
 

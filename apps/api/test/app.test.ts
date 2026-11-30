@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { createServer, type AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -38,6 +39,7 @@ describe("GET /health", () => {
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ status: "unhealthy", database: "disconnected" });
     expect(log).toHaveBeenCalledOnce();
+    expect(log.mock.calls[0]?.[1]).toBeInstanceOf(Error);
     log.mockRestore();
     await offline.close();
   });
@@ -78,6 +80,43 @@ describe("server.ts under plain Node", () => {
     });
     expect(run.stderr).toContain('PORT must be a whole number from 1 to 65535, not "not-a-port".');
     expect(run.status).toBe(1);
+  });
+});
+
+describe("server.ts with CORS_ORIGINS", () => {
+  it("allows the listed origins and no other", async () => {
+    const port = await new Promise<number>((resolve) => {
+      const probe = createServer();
+      probe.listen(0, "127.0.0.1", () => {
+        const { port } = probe.address() as AddressInfo;
+        probe.close(() => resolve(port));
+      });
+    });
+    const server = spawn(process.execPath, ["src/server.ts"], {
+      cwd: new URL("..", import.meta.url),
+      env: {
+        ...pick(process.env, ["PATH", "Path", "SystemRoot", "HOME", "TMPDIR", "TEMP", "TMP"]),
+        DATABASE_URL: LOCAL_DATABASE_URL,
+        PORT: String(port),
+        CORS_ORIGINS: " https://app.test , https://admin.test,",
+      },
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.stdout.on("data", (chunk) => String(chunk).includes("API on") && resolve());
+        server.on("exit", (code) => reject(new Error(`server.ts exited with ${code}`)));
+      });
+      const get = (Origin: string) =>
+        fetch(`http://127.0.0.1:${port}/api/health`, { headers: { Origin } });
+      expect((await get("https://admin.test")).headers.get("access-control-allow-origin")).toBe(
+        "https://admin.test",
+      );
+      expect(
+        (await get("https://evil.test")).headers.get("access-control-allow-origin"),
+      ).toBeNull();
+    } finally {
+      server.kill();
+    }
   });
 });
 

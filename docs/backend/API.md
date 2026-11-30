@@ -219,23 +219,38 @@ Flask serves them too, and the admin and the field apps call Flask.
 For the same database, each answer is the same as the Flask answer, with these differences:
 
 - `/api/bundle` and `/upload-media` return every row.
-  Flask stops at the PostgREST row limit, which is 1000 by default.
+  Flask stops at the PostgREST row limit (`db.max_rows`) and sends no error.
+  The local stack has a limit of 1000, and at 1001 species Flask returned 1000.
+  The public production bundle has 27 species in each language and 113 media, all below that limit.
+- `/api/bundle` has no cache.
+  It reads every row on each request, in one transaction of one of the 5 pool connections.
 - `/api/bundle` and `/api/species/incremental` read one snapshot.
   A write during a request cannot mix old and new rows.
 - A database error is `500` with `{"error": "internal server error", "type": "APIError"}`.
   The log has the cause.
   Flask puts the database message in `error`.
-- `since_version` accepts ASCII digits only.
-  Flask also accepts other Unicode digits and spaces.
-  A value outside the `integer` range is a `500` on both.
+- `since_version` takes ASCII digits only.
+  Flask also takes other Unicode digits.
+  Flask answers `400` to more than 4300 digits, and gunicorn refuses a long request line first.
+  The Hono API answers `500`, as Flask does for a value outside the `integer` range.
 - `POST /upload-media` is not on the Hono API, which answers `405`.
+- `405` carries an `Allow` header.
+  Flask sends none.
 - A path with `//` is `404`.
-  Flask merges the slashes.
+  Flask answers `200`.
 - CORS allows the exact origins in `CORS_ORIGINS`.
   It ignores case and treats `*` as text.
-  A request with no `Origin` gets no CORS header.
+  Every answer carries `Vary: Origin`.
+  A request with no `Origin` gets no other CORS header.
 - A preflight from an allowed origin is `204` with the full list of methods and headers.
   Flask answers `200`.
+
+Two more points for a client of these routes:
+
+- The `400` text of `/api/species/incremental` is `sicne_version required`, with the typo.
+  A client can match it.
+- A valid Flask admin token does not work here, because the Hono API checks no session.
+  It answers `401` with `invalid token`.
 
 Every admin route on the Hono API goes through `requireAdmin` in `apps/api/src/require-admin.ts`.
 It refuses each request with `401`, and the error is `missing admin token` or `invalid token`.

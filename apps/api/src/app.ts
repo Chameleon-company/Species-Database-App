@@ -16,7 +16,9 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
-const methodNotAllowed = (c: Context) => c.json({ error: "method not allowed" }, 405);
+const ALLOW = { Allow: "OPTIONS, HEAD, GET" };
+
+const methodNotAllowed = (c: Context) => c.json({ error: "method not allowed" }, 405, ALLOW);
 
 /**
  * The API as a runtime-neutral Hono app. Adapters such as server.ts serve it.
@@ -74,7 +76,7 @@ export function createApp({
   );
 
   for (const path of new Set(app.routes.filter((r) => r.method === "GET").map((r) => r.path))) {
-    app.options(path, (c) => c.html("", 200, { Allow: "OPTIONS, HEAD, GET" }));
+    app.options(path, (c) => c.html("", 200, ALLOW));
     app.all(path, methodNotAllowed);
   }
 

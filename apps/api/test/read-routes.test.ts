@@ -1,8 +1,9 @@
-import { eq, gt, sql } from "drizzle-orm";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createDb, type Db } from "../src/db.ts";
 import { changelog, media, species_en, species_tet } from "../src/db/schema.ts";
+import { parseOrigins } from "../src/cors.ts";
 import { LOCAL_DATABASE_URL, createLocalDb } from "./local-db.ts";
 
 const local = createLocalDb();
@@ -244,7 +245,18 @@ describe("since_version", () => {
 
   it.each(routes)("%s refuses text that Flask refuses", (path, error) =>
     withChangelog([{ version: 5 }], async (get) => {
-      for (const text of ["", "abc", "1.5", "1e3", "1__0", "_1", "--1", "%00", "3%00"]) {
+      for (const text of [
+        "",
+        "abc",
+        "1.5",
+        "1e3",
+        "1__0",
+        "_1",
+        "--1",
+        "%00",
+        "3%00",
+        "%EF%BB%BF5",
+      ]) {
         expect(await get(`${path}?since_version=${text}`)).toEqual({
           status: 400,
           body: { error },
@@ -256,7 +268,7 @@ describe("since_version", () => {
 
   it.each(routes)("%s reads the spellings of a number that Flask reads", (path) =>
     withChangelog([{ version: 5 }], async (get) => {
-      for (const text of ["5", "+5", "%205%20", "0_5", "005", "%2B5"]) {
+      for (const text of ["5", "+5", "%205%20", "0_5", "005", "%2B5", "%C2%855"]) {
         const { status, body } = await get(`${path}?since_version=${text}`);
         expect([text, status, body.latest_version]).toEqual([text, 200, 5]);
       }
@@ -314,6 +326,7 @@ describe("a path or a method that no route has", () => {
     async (path) => {
       const res = await app.request(path, { method: "POST" });
       expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toBe("OPTIONS, HEAD, GET");
       expect(await res.json()).toEqual({ error: "method not allowed" });
     },
   );
@@ -393,6 +406,18 @@ describe("CORS", () => {
     expect(res.headers.get("access-control-allow-methods")).toBe("GET,POST,PUT,DELETE,OPTIONS");
   });
 
+  it("every answer has Vary: Origin, so a shared cache keeps one copy per origin", async () => {
+    for (const origin of [ORIGIN, "https://evil.example", undefined]) {
+      const res = await app.request("/api/health", { headers: origin ? { Origin: origin } : {} });
+      expect(res.headers.get("vary")).toContain("Origin");
+    }
+  });
+
+  it("the allow-list ignores case", async () => {
+    const res = await app.request("/api/health", { headers: { Origin: "HTTP://LOCALHOST:5173" } });
+    expect(res.headers.get("access-control-allow-origin")).toBe("HTTP://LOCALHOST:5173");
+  });
+
   it.each([
     "https://evil.example",
     "http://localhost:5174",
@@ -406,6 +431,14 @@ describe("CORS", () => {
     }
   });
 
+  it.each([
+    ["", []],
+    [undefined, []],
+    [" https://a.test , https://b.test/,,", ["https://a.test", "https://b.test/"]],
+  ])("parseOrigins(%j) gives %j", (list, origins) => {
+    expect(parseOrigins(list)).toEqual(origins);
+  });
+
   it("no origin is allowed when the list is empty", async () => {
     const closed = createApp({ db: local.db, corsOrigins: [] });
     const res = await closed.request("/api/health", { headers: { Origin: ORIGIN } });
@@ -414,55 +447,94 @@ describe("CORS", () => {
 });
 
 /** Runs only in CI, because it commits rows. They go to a schema of its own, which it drops. */
-describe.runIf(process.env.CI)("a write during GET /api/bundle", () => {
-  it("does not mix the old and the new data", async () => {
-    const schema = `bundle_test_${process.pid}`;
-    const url = new URL(LOCAL_DATABASE_URL);
-    url.searchParams.set("search_path", schema);
-    const copy = createDb(url.href);
-    try {
-      await copy.db.execute(sql.raw(`create schema ${schema}`));
-      for (const table of ["species_en", "species_tet", "media", "changelog"]) {
-        await copy.db.execute(
-          sql.raw(`create table ${schema}.${table} (like public.${table} including defaults)`),
-        );
-      }
-      await copy.db
-        .insert(changelog)
-        .values({ version: 5, entity_type: "species", operation: "UPDATE" });
-      const app = createApp({ db: copy.db });
-      let bundle: Promise<Response> | undefined;
-      await copy.db.transaction(async (tx) => {
-        await tx.execute(sql.raw(`lock table ${schema}.media in access exclusive mode`));
-        bundle = Promise.resolve(app.request("/api/bundle"));
-        const waiting = () =>
-          tx.execute(
+describe.runIf(process.env.CI)("a write during a read", () => {
+  const schema = `read_test_${process.pid}`;
+  const url = new URL(LOCAL_DATABASE_URL);
+  url.searchParams.set("search_path", schema);
+  const copy = createDb(url.href);
+  const app = createApp({ db: copy.db });
+  const run = (text: string) => copy.db.execute(sql.raw(text));
+
+  beforeAll(async () => {
+    await run(`create schema ${schema}`);
+    for (const table of ["species_en", "species_tet", "media", "changelog"]) {
+      await run(`create table ${schema}.${table} (like public.${table} including defaults)`);
+    }
+  });
+  afterAll(async () => {
+    await run(`drop schema if exists ${schema} cascade`);
+    await copy.close();
+  });
+  beforeEach(async () => {
+    await run(
+      `truncate ${schema}.species_en, ${schema}.species_tet, ${schema}.media, ${schema}.changelog`,
+    );
+    await copy.db
+      .insert(changelog)
+      .values({ version: 5, entity_id: 1, entity_type: "species", operation: "UPDATE" });
+    await copy.db.insert(species_en).values({
+      species_id: 1,
+      scientific_name: "old",
+      common_name: "x",
+      leaf_type: "x",
+      fruit_type: "x",
+    });
+  });
+
+  /** Requests `path`, then runs `write` while the request waits for a lock on `table`. */
+  async function during(
+    table: string,
+    path: string,
+    write: (tx: Parameters<Parameters<typeof copy.db.transaction>[0]>[0]) => Promise<unknown>,
+  ) {
+    let answer: Promise<Response> | undefined;
+    await copy.db.transaction(async (tx) => {
+      await tx.execute(sql.raw(`lock table ${schema}.${table} in access exclusive mode`));
+      answer = Promise.resolve(app.request(path));
+      const waiting = async () =>
+        (
+          await tx.execute(
             sql.raw(
-              `select 1 from pg_locks where relation = '${schema}.media'::regclass and not granted`,
+              `select 1 from pg_locks where relation = '${schema}.${table}'::regclass and not granted`,
             ),
-          );
-        await expect.poll(async () => (await waiting()).length, { timeout: 5000 }).toBe(1);
+          )
+        ).length;
+      await expect.poll(waiting, { timeout: 5000 }).toBe(1);
+      await write(tx);
+    });
+    if (!answer) throw new Error("no answer");
+    return (await answer).json();
+  }
+
+  it("GET /api/bundle does not mix the old and the new data", async () => {
+    const body = await during("media", "/api/bundle", async (tx) => {
+      await tx
+        .insert(media)
+        .values({ media_id: 1, species_id: 1, species_name: "x", download_link: "x" });
+      await tx.insert(changelog).values({ version: 6, entity_type: "media", operation: "CREATE" });
+    });
+    expect(body).toMatchObject({ version: 5, species_en: [{ species_id: 1 }], media: [] });
+    const next = await (await app.request("/api/bundle")).json();
+    expect(next).toMatchObject({ version: 6, media: [{ media_id: 1 }] });
+  });
+
+  it("GET /api/species/incremental does not mix the old and the new data", async () => {
+    const body = await during(
+      "species_en",
+      "/api/species/incremental?since_version=0",
+      async (tx) => {
         await tx
-          .insert(media)
-          .values({ media_id: 1, species_id: 1, species_name: "x", download_link: "x" });
+          .update(species_en)
+          .set({ scientific_name: "new" })
+          .where(eq(species_en.species_id, 1));
         await tx
           .insert(changelog)
-          .values({ version: 6, entity_type: "media", operation: "CREATE" });
-      });
-      expect(await (await bundle)?.json()).toEqual({
-        version: 5,
-        species_en: [],
-        species_tet: [],
-        media: [],
-      });
-      const next = await (await app.request("/api/bundle")).json();
-      expect(next).toMatchObject({ version: 6, media: [{ media_id: 1 }] });
-      expect(await copy.db.select().from(changelog).where(gt(changelog.version, 5))).toHaveLength(
-        1,
-      );
-    } finally {
-      await copy.db.execute(sql.raw(`drop schema if exists ${schema} cascade`));
-      await copy.close();
-    }
+          .values({ version: 6, entity_id: 1, entity_type: "species", operation: "UPDATE" });
+      },
+    );
+    expect(body).toMatchObject({
+      latest_version: 5,
+      species_en: [{ species_id: 1, scientific_name: "old" }],
+    });
   });
 });
