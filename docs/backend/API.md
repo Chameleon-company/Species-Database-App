@@ -250,8 +250,8 @@ For the same database, each answer is the same as the Flask answer, with these d
   Every answer carries `Vary: Origin`.
   A request with no `Origin` gets no other CORS header.
 - A preflight from an allowed origin is `204` with the full list of methods and headers.
-  This also covers a path that no route has.
-  Flask answers `200` for a route and `404` for any other path.
+  Flask answers `200` for a route and `404` for an unknown path.
+  Here the unknown path gets `204` too.
 
 `/api/bundle` has no cache.
 Each call reads every row in one transaction, on one of the 5 pool connections.

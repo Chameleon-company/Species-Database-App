@@ -412,23 +412,27 @@ describe("every GET route", () => {
 });
 
 describe("GET /health", () => {
-  afterEach(() => void vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
-  it("answers 500 when the database does not answer in 3 seconds", async () => {
+  it("waits 3 seconds for the database, then answers 500", async () => {
     vi.useFakeTimers();
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const never = {
-      select: () => never,
-      from: () => never,
-      limit: () => never,
-      execute: () => new Promise(() => {}),
-    };
-    const answer = createApp({ db: never as unknown as Db }).request("/health");
-    await vi.advanceTimersByTimeAsync(3000);
-    const res = await answer;
+    const execute = vi.fn(() => new Promise(() => {}));
+    const never = { select: () => never, from: () => never, limit: () => never, execute };
+    let answer: Response | undefined;
+    const request = Promise.resolve(createApp({ db: never as unknown as Db }).request("/health"));
+    void request.then((res) => (answer = res));
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(answer).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    const res = await request;
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ status: "unhealthy", database: "disconnected" });
-    log.mockRestore();
+    expect(log.mock.calls[0]?.[1]).toMatchObject({ message: "no answer in 3000 ms" });
   });
 });
 
