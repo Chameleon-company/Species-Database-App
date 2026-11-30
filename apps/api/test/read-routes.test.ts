@@ -427,31 +427,41 @@ describe("CORS", () => {
     expect(res.headers.get("access-control-allow-methods")).toBe("GET,POST,PUT,DELETE,OPTIONS");
   });
 
-  it.each(["/api/health", "/nope", "/upload-media", "/api/species/changes", "/api/bundle?fail"])(
-    "%s has Vary: Origin for an allowed, a refused and a missing origin",
-    async (path) => {
-      const offline = createDb("postgresql://postgres:postgres@%2Fnonexistent-socket-dir/postgres");
-      const log = vi.spyOn(console, "error").mockImplementation(() => {});
-      const target = path.includes("fail")
-        ? createApp({ db: offline.db, corsOrigins: [ORIGIN] })
-        : app;
-      for (const origin of [ORIGIN, "https://evil.example", undefined]) {
-        for (const method of ["GET", "POST"]) {
-          const res = await target.request(path, {
-            method,
-            headers: origin ? { Origin: origin } : {},
-          });
-          expect([method, origin, res.headers.get("vary")]).toEqual([
-            method,
-            origin,
-            expect.stringContaining("Origin"),
-          ]);
-        }
+  /** The Vary header of GET and POST `path` on `target`, for an allowed, a refused and a missing origin. */
+  async function varies(target: typeof app, path: string) {
+    const vary: [string, string | undefined, string | null][] = [];
+    for (const origin of [ORIGIN, "https://evil.example", undefined]) {
+      for (const method of ["GET", "POST"]) {
+        const headers = origin ? { Origin: origin } : new Headers();
+        const res = await target.request(path, { method, headers });
+        vary.push([method, origin, res.headers.get("vary")]);
       }
-      log.mockRestore();
-      await offline.close();
+    }
+    return vary;
+  }
+
+  it.each(["/api/health", "/nope", "/upload-media", "/api/species/changes"])(
+    "%s has Vary: Origin for every origin",
+    async (path) => {
+      for (const [method, origin, vary] of await varies(app, path)) {
+        expect([method, origin, vary]).toEqual([method, origin, expect.stringContaining("Origin")]);
+      }
     },
   );
+
+  it("a database error has Vary: Origin for every origin", async () => {
+    const offline = createDb("postgresql://postgres:postgres@%2Fnonexistent-socket-dir/postgres");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const target = createApp({ db: offline.db, corsOrigins: [ORIGIN] });
+      for (const [method, , vary] of await varies(target, "/api/bundle")) {
+        expect([method, vary]).toEqual([method, expect.stringContaining("Origin")]);
+      }
+    } finally {
+      log.mockRestore();
+      await offline.close();
+    }
+  });
 
   it("the allow-list ignores case", async () => {
     const res = await app.request("/api/health", { headers: { Origin: "HTTP://LOCALHOST:5173" } });

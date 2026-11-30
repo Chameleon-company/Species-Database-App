@@ -222,6 +222,8 @@ For the same database, each answer is the same as the Flask answer, with these d
   Flask stops at the PostgREST row limit (`db.max_rows`) and sends no error.
   The local stack has a limit of 1000.
   With 1001 species, Flask returns 1000.
+  On 2026-11-30 the public production bundle had 27 species in each language and 113 media rows.
+  The limit of the hosted project was not checked.
 - `/api/bundle` and `/api/species/incremental` read one snapshot.
   A write during a request cannot mix old and new rows.
 - A database error is `500` with `{"error": "internal server error", "type": "APIError"}`.
@@ -229,7 +231,9 @@ For the same database, each answer is the same as the Flask answer, with these d
   Flask puts the database message in `error`.
 - `since_version` takes ASCII digits only.
   Flask also takes other Unicode digits.
+  A value outside the `integer` range is `500` on both.
   More than 4300 digits is `400` on Flask and `500` here.
+  Behind gunicorn, gunicorn refuses a request line that is too long, with its own text.
 - The row order of `/api/species/incremental` is the database planner's choice on both.
   The two can order the same rows differently.
   The field app stores each row by its id.
@@ -241,7 +245,8 @@ For the same database, each answer is the same as the Flask answer, with these d
 - A path with `//` inside, such as `/api//bundle`, is `404`.
   Flask redirects with `308` to the path with one slash.
 - CORS allows the exact origins in `CORS_ORIGINS`.
-  It ignores case and treats `*` as text.
+  It ignores case and treats every entry as text.
+  Flask reads an entry with regex characters, such as `*`, as a pattern.
   Every answer carries `Vary: Origin`.
   A request with no `Origin` gets no other CORS header.
 - A preflight from an allowed origin is `204` with the full list of methods and headers.
@@ -249,6 +254,7 @@ For the same database, each answer is the same as the Flask answer, with these d
 
 `/api/bundle` has no cache.
 Each call reads every row in one transaction, on one of the 5 pool connections.
+`/health` uses the same pool.
 
 Two more points for a client of these routes:
 
