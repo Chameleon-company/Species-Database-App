@@ -41,14 +41,14 @@ Install these before running project commands:
 
 - Git
 - Docker Desktop, or Docker Engine with Docker Compose v2
-- Node.js 22.12 or newer
+- Node.js 22.18 or newer
 - pnpm, installed with `npm install -g pnpm`
 
 Windows 11:
 
 1. Install Git for Windows.
 2. Install Docker Desktop.
-3. Install Node.js 22.12 LTS or newer.
+3. Install Node.js 22.18 LTS or newer.
 4. Open Docker Desktop and wait until the engine is running.
 5. Open PowerShell from the repository root.
 
@@ -56,7 +56,7 @@ macOS:
 
 1. Install Git.
 2. Install Docker Desktop for Mac.
-3. Install Node.js 22.12 LTS or newer.
+3. Install Node.js 22.18 LTS or newer.
 4. Open Docker Desktop and wait until it is running.
 5. Open Terminal from the repository root.
 
@@ -64,7 +64,7 @@ Linux:
 
 1. Install Git.
 2. Install Docker Engine with Docker Compose v2, or Docker Desktop for Linux.
-3. Install Node.js 22.12 LTS or newer.
+3. Install Node.js 22.18 LTS or newer.
 4. Confirm Docker is running:
 
    ```bash
@@ -221,7 +221,8 @@ pnpm run docker:logs   # Follow container logs
 pnpm run docker:build  # Build Docker images only
 pnpm run build         # Build every app in the workspace
 pnpm run lint          # Lint the workspace with Oxlint
-pnpm run test          # Run the unit tests of every app
+pnpm supabase db start # Start only the local database, which the API tests need
+pnpm run test          # Run the tests of every app. The API tests need the local stack
 pnpm run format        # Format the workspace with Oxfmt
 pnpm run format:check  # Check formatting without changing files
 ```
@@ -238,7 +239,7 @@ Use this path only when you need to run services outside Docker.
 
 Install:
 
-- Node.js 22.12 or newer
+- Node.js 22.18 or newer
 - pnpm, installed with `npm install -g pnpm`
 - Python 3.12 or newer
 
@@ -262,6 +263,12 @@ Start the local Supabase stack:
 pnpm supabase start
 ```
 
+This starts every Supabase service, which the admin and Flask need.
+`pnpm supabase db start` starts only the database, which the Hono API and its tests use.
+CI uses it too.
+Run `pnpm supabase stop` before `pnpm run dev`.
+`dev` does not start the missing services when the database already runs.
+
 Activate the backend virtual environment, then start the backend:
 
 ```bash
@@ -282,11 +289,31 @@ Start the new field app in another terminal:
 pnpm run dev:field
 ```
 
+Start the new Hono API in another terminal:
+
+```bash
+pnpm run dev:api
+```
+
+The Hono API reads `DATABASE_URL` from the root `.env`, and prints the database host when it starts.
+It queries Postgres with Drizzle over postgres.js.
+`pnpm gen:types` writes its schema to `apps/api/src/db/schema.ts`.
+Do not edit that file by hand.
+On a hosted project, `DATABASE_URL` is the Supavisor session pooler on port 5432 as the `postgres` role.
+The API encrypts every connection to a host that is not local.
+It does not check the certificate, and it warns about that when it starts.
+The 10-second statement limit is a startup setting.
+Only the session pooler on port 5432 is known to accept it.
+That role owns the tables, so Row Level Security does not block it.
+Never add `FORCE ROW LEVEL SECURITY` to a table, because it would block the API.
+It listens on `127.0.0.1` unless `HOST` sets another address, such as `0.0.0.0` on a host.
+
 Local URLs:
 
 - Admin dashboard: `http://localhost:5173`
 - Field app: `http://127.0.0.1:5174`
 - Backend API: `http://localhost:5000`
+- Hono API: `http://127.0.0.1:3000`
 
 The field app in `apps/field` is the Preact rebuild of the field app.
 Production and the Android app still use `apps/field-legacy`.
@@ -315,7 +342,7 @@ Install:
 
 - Android Studio
 - Android SDK through Android Studio
-- Node.js 22.12 or newer
+- Node.js 22.18 or newer
 - Project dependencies through one of the OS install scripts
 
 ### 2. Open the Android Project
@@ -376,6 +403,7 @@ Two rules matter most:
 2. **Never edit a migration that has already been applied anywhere.** Supersede it with a new one.
 
 After a change to `TableSchema.sql`, run `pnpm supabase db reset` to rebuild your local database.
+Then run `pnpm gen:types` and commit `packages/shared/src/database.ts` and `apps/api/src/db/schema.ts` with the change.
 
 Verify a migration against a throwaway local database before it goes near Supabase:
 
@@ -409,7 +437,7 @@ Production runs on Render, and `render.yaml` defines every service.
 
 | Supabase project | Ref | Use |
 | --- | --- | --- |
-| `species-database-dev` | `tdiquvydwzxmtludjmpe` | Shared test project. Local development does not use it. |
+| `species-database-dev` | `tdiquvydwzxmtludjmpe` | Shared test project. It holds a copy of the production species and media. Local development does not use it. |
 | `species-database-prod` | `oppcngtkhywxsazeqqet` | Production only. Its keys live in Render. |
 
 | Service | URL | Source |
@@ -423,21 +451,112 @@ A failed check stops the deploy, and the last good deploy stays live.
 Each service rebuilds only when a file in its own source paths changes.
 
 `SUPABASE_URL` and `SUPABASE_KEY` are marked `sync: false` in `render.yaml`.
+They belong to the Flask API.
 Their values live only in the Render dashboard, never in git.
 Every other value in `render.yaml` is public.
+
+The Hono API runs as the `species-database-hono-api` service.
+It reads only `DATABASE_URL`, which is also `sync: false` and lives only in the Render dashboard.
+No traffic goes to it yet.
+The admin and the field app still call the Flask API.
 Keep the admin origin first in `CORS_ORIGINS`, because the API links to the first origin.
 `https://localhost` in `CORS_ORIGINS` is the origin of the Capacitor Android app.
 `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` must hold the same OAuth client ID.
 
 Render links each service to its Blueprint entry by service name.
 Renaming a service does not change its `onrender.com` URL.
-The Android app and the field app hardcode these URLs.
+The Android app, the field app and `apps/api/scripts/copy-prod-to-dev.ts` hardcode these URLs.
 A new service URL needs a new app release.
 
 The API runs in Render's `singapore` region, beside the Supabase projects in `ap-southeast-1`.
 Render has no Australian region.
 Render cannot move a service to another region.
 A region change needs a new service.
+
+### Copy production data to dev
+
+The `Copy Production to Dev` workflow copies the live data from production to dev, and never back.
+It replaces all species, Tetum and media rows in the dev project.
+Every test change to those rows in dev is lost.
+
+A person with write access to the repository runs it:
+
+```bash
+gh workflow run copy-prod-to-dev.yml --ref master
+```
+
+The workflow runs `pnpm copy:prod-to-dev`, which does these steps:
+
+1. It checks that the URLs belong to the dev project.
+   It stops if they do not.
+2. It reads the rows from the public production API.
+3. It copies each media file from public production Storage to dev Storage.
+4. It saves the current dev rows as a JSON file in the private dev bucket `dev-row-saves`.
+5. It replaces the dev rows in one transaction.
+   The new media URLs point to dev Storage.
+
+It never reads or writes users, sessions, analytics or audit rows.
+It never writes to production.
+It adds one changelog row.
+Each device that uses dev then loads the full data at its next sync.
+A run with no new production data changes nothing.
+If a run fails, the dev rows stay as they were.
+Files that the run already copied stay in dev Storage.
+The next run skips them.
+It never deletes a file from dev Storage.
+It replaces a file at the same path.
+The undo script below does not bring that old file back.
+Delete old saves by hand in the dashboard.
+
+The dev project needs the public buckets `species_images`, `media` and `species_videos`.
+The Free plan allows 50 MB for each file.
+The run stops on a larger file.
+The first run downloads every file from production.
+Later runs download only changed files.
+The run stops when a production table reaches 1,000 rows.
+The production API returns at most 1,000 rows of each table.
+A larger table can arrive with rows cut off.
+
+A media link that is not in production Storage, such as a YouTube link, stays as it is.
+
+The secrets live in the GitHub environment `dev`.
+No key goes on your machine.
+Set it up in this order:
+
+1. Create the `dev` environment in the repository settings.
+2. Set its deployment branches to `master` only.
+   This stops a workflow on another branch from reading the secrets.
+3. Add these secrets to it:
+
+| Secret | Value |
+| --- | --- |
+| `DEV_SUPABASE_URL` | `https://tdiquvydwzxmtludjmpe.supabase.co` |
+| `DEV_SUPABASE_KEY` | A secret key of the dev project (`sb_secret_...`) |
+| `DEV_DATABASE_URL` | The session pooler URL of the dev project, with no query |
+
+To undo a copy, download the save that the workflow log names from dev Storage.
+Open the SQL editor of the dev project.
+Put the content of the save between the two `$save$` marks in this script.
+Then run it:
+
+```sql
+begin;
+lock table public.species_en, public.species_tet, public.media, public.changelog in share row exclusive mode;
+create temp table saved on commit drop as select $save$ PASTE HERE $save$::jsonb as rows;
+delete from public.species_en;
+insert into public.species_en select r.* from saved, jsonb_populate_recordset(null::public.species_en, rows->'species_en') r;
+insert into public.species_tet select r.* from saved, jsonb_populate_recordset(null::public.species_tet, rows->'species_tet') r;
+insert into public.media select r.* from saved, jsonb_populate_recordset(null::public.media, rows->'media') r;
+select setval(pg_get_serial_sequence('public.species_en', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_en', 'species_id')))) from public.species_en;
+select setval(pg_get_serial_sequence('public.species_tet', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_tet', 'species_id')))) from public.species_tet;
+select setval(pg_get_serial_sequence('public.media', 'media_id'), greatest(max(media_id), pg_sequence_last_value(pg_get_serial_sequence('public.media', 'media_id')))) from public.media;
+insert into public.changelog (version, entity_type, operation)
+  select coalesce(max(version), 1) + 1, 'media', 'UPDATE' from public.changelog;
+commit;
+```
+
+The delete also removes the Tetum and media rows.
+Their foreign keys cascade.
 
 ## Security and CI/CD
 

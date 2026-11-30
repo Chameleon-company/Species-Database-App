@@ -1,3 +1,4 @@
+
 {
   "name": "field",
   "version": "0.0.0",
@@ -11,6 +12,7 @@
   },
   "dependencies": {
     "@litertjs/core": "2.6.0",
+    "@sda/shared": "workspace:*",
     "preact": "^11.2.0"
   },
   "devDependencies": {
