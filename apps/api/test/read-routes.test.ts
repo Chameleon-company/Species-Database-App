@@ -341,32 +341,34 @@ describe("a path or a method that no route has", () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "endpoint not found" });
   });
-
-  it.each(["/api/bundle", "/api/species/changes", "/upload-media", "/health"])(
-    "POST %s gets 405",
-    async (path) => {
-      const res = await app.request(path, { method: "POST" });
-      expect(res.status).toBe(405);
-      expect(res.headers.get("allow")).toBe("OPTIONS, HEAD, GET");
-      expect(await res.json()).toEqual({ error: "method not allowed" });
-    },
-  );
-
-  it("OPTIONS lists the methods", async () => {
-    const res = await app.request("/api/bundle", { method: "OPTIONS" });
-    expect(res.status).toBe(200);
-    expect(res.headers.get("allow")).toBe("OPTIONS, HEAD, GET");
-  });
 });
 
 describe("every GET route", () => {
-  it("answers 405 to other methods and 200 to OPTIONS", async () => {
+  it("answers 405 with Allow to other methods, and lists the methods for OPTIONS", async () => {
     const app = createApp({ db: local.db });
-    const paths = new Set(app.routes.filter((r) => r.method === "GET").map((r) => r.path));
-    expect(paths.size).toBeGreaterThan(4);
+    const paths = [...new Set(app.routes.filter((r) => r.method === "GET").map((r) => r.path))];
+    expect(paths.sort()).toEqual([
+      "/api/bundle",
+      "/api/health",
+      "/api/species/changes",
+      "/api/species/incremental",
+      "/health",
+      "/upload-media",
+    ]);
+    const allow = "OPTIONS, HEAD, GET";
     for (const path of paths) {
-      expect([path, (await app.request(path, { method: "POST" })).status]).toEqual([path, 405]);
-      expect([path, (await app.request(path, { method: "OPTIONS" })).status]).toEqual([path, 200]);
+      for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
+        const res = await app.request(path, { method });
+        expect([path, method, res.status, res.headers.get("allow"), await res.json()]).toEqual([
+          path,
+          method,
+          405,
+          allow,
+          { error: "method not allowed" },
+        ]);
+      }
+      const options = await app.request(path, { method: "OPTIONS" });
+      expect([path, options.status, options.headers.get("allow")]).toEqual([path, 200, allow]);
     }
   });
 });
@@ -461,22 +463,34 @@ describe("CORS", () => {
     },
   );
 
-  it("a database error answers 500 with Vary: Origin for every origin", async () => {
+  it("a database error on any route answers 500 with Vary: Origin for every origin", async () => {
     const offline = createDb("postgresql://postgres:postgres@%2Fnonexistent-socket-dir/postgres");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const target = createApp({ db: offline.db, corsOrigins: [ORIGIN] });
-      for (const origin of [ORIGIN, "https://evil.example", undefined]) {
-        const res = await target.request("/api/bundle", {
-          headers: origin ? { Origin: origin } : {},
-        });
-        expect(res.status).toBe(500);
-        expect(await res.json()).toEqual({ error: "internal server error", type: "APIError" });
-        expect([origin, res.headers.get("vary")]).toEqual([
-          origin,
-          expect.stringContaining("Origin"),
-        ]);
+      const target = createApp({
+        db: offline.db,
+        corsOrigins: [ORIGIN],
+        guardAdmin: (_, next) => next(),
+      });
+      const paths = [
+        "/api/bundle",
+        "/api/species/changes?since_version=1",
+        "/api/species/incremental?since_version=1",
+        "/upload-media",
+      ];
+      for (const path of paths) {
+        for (const origin of [ORIGIN, "https://evil.example", undefined]) {
+          const res = await target.request(path, { headers: origin ? { Origin: origin } : {} });
+          const body = { error: "internal server error", type: "APIError" };
+          expect([path, res.status, await res.json()]).toEqual([path, 500, body]);
+          expect([path, origin, res.headers.get("vary")]).toEqual([
+            path,
+            origin,
+            expect.stringContaining("Origin"),
+          ]);
+        }
       }
+      expect(log).toHaveBeenCalledTimes(paths.length * 3);
     } finally {
       log.mockRestore();
       await offline.close();
