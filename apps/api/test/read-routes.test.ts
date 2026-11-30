@@ -578,8 +578,8 @@ describe("CORS", () => {
   });
 });
 
-/** Runs only in CI, because it commits rows. They go to a schema of its own, which it drops. */
-describe.runIf(process.env.CI)("a write during a read", () => {
+/** Runs only in GitHub Actions, because it commits rows. They go to a schema of its own, which it drops. */
+describe.runIf(process.env.GITHUB_ACTIONS)("a write during a read", () => {
   const schema = `read_test_${process.pid}`;
   const url = new URL(LOCAL_DATABASE_URL);
   url.searchParams.set("search_path", schema);
