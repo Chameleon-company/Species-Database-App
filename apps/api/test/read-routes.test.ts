@@ -337,7 +337,7 @@ describe("a path or a method that no route has", () => {
     "//api/bundle",
     "/api//bundle",
   ])("%s gets 404", async (path) => {
-    const res = await app.request(path);
+    const res = await app.request(`http://localhost${path}`);
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "endpoint not found" });
   });
