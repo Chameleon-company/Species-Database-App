@@ -220,10 +220,8 @@ For the same database, each answer is the same as the Flask answer, with these d
 
 - `/api/bundle` and `/upload-media` return every row.
   Flask stops at the PostgREST row limit (`db.max_rows`) and sends no error.
-  The local stack has a limit of 1000, and at 1001 species Flask returned 1000.
-  The public production bundle has 27 species in each language and 113 media, all below that limit.
-- `/api/bundle` has no cache.
-  It reads every row on each request, in one transaction of one of the 5 pool connections.
+  The local stack has a limit of 1000.
+  With 1001 species, Flask returns 1000.
 - `/api/bundle` and `/api/species/incremental` read one snapshot.
   A write during a request cannot mix old and new rows.
 - A database error is `500` with `{"error": "internal server error", "type": "APIError"}`.
@@ -231,11 +229,10 @@ For the same database, each answer is the same as the Flask answer, with these d
   Flask puts the database message in `error`.
 - `since_version` takes ASCII digits only.
   Flask also takes other Unicode digits.
-  Flask answers `400` to more than 4300 digits, and gunicorn refuses a long request line first.
-  The Hono API answers `500`, as Flask does for a value outside the `integer` range.
+  More than 4300 digits is `400` on Flask and `500` here.
 - The row order of `/api/species/incremental` is the database planner's choice on both.
-  The two can order the same rows differently when the table statistics are missing.
-  No client reads the order.
+  The two can order the same rows differently.
+  The field app stores each row by its id.
 - `POST /upload-media` is not on the Hono API, which answers `405`.
 - `405` carries an `Allow` header.
   Flask sends none.
@@ -247,6 +244,9 @@ For the same database, each answer is the same as the Flask answer, with these d
   A request with no `Origin` gets no other CORS header.
 - A preflight from an allowed origin is `204` with the full list of methods and headers.
   Flask answers `200`.
+
+`/api/bundle` has no cache.
+Each call reads every row in one transaction, on one of the 5 pool connections.
 
 Two more points for a client of these routes:
 

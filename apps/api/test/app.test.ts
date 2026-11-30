@@ -83,15 +83,18 @@ describe("server.ts under plain Node", () => {
   });
 });
 
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const probe = createServer();
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+
 describe("server.ts with CORS_ORIGINS", () => {
   it("allows the listed origins and no other", async () => {
-    const port = await new Promise<number>((resolve) => {
-      const probe = createServer();
-      probe.listen(0, "127.0.0.1", () => {
-        const { port } = probe.address() as AddressInfo;
-        probe.close(() => resolve(port));
-      });
-    });
+    const port = await freePort();
     const server = spawn(process.execPath, ["src/server.ts"], {
       cwd: new URL("..", import.meta.url),
       env: {
@@ -101,10 +104,13 @@ describe("server.ts with CORS_ORIGINS", () => {
         CORS_ORIGINS: " https://app.test , https://admin.test,",
       },
     });
+    let output = "";
+    server.stdout.on("data", (chunk) => (output += String(chunk)));
+    server.stderr.on("data", (chunk) => (output += String(chunk)));
     try {
       await new Promise<void>((resolve, reject) => {
-        server.stdout.on("data", (chunk) => String(chunk).includes("API on") && resolve());
-        server.on("exit", (code) => reject(new Error(`server.ts exited with ${code}`)));
+        server.stdout.on("data", () => output.includes("API on") && resolve());
+        server.on("exit", (code) => reject(new Error(`server.ts exited with ${code}: ${output}`)));
       });
       const get = (Origin: string) =>
         fetch(`http://127.0.0.1:${port}/api/health`, { headers: { Origin } });
@@ -117,7 +123,7 @@ describe("server.ts with CORS_ORIGINS", () => {
     } finally {
       server.kill();
     }
-  });
+  }, 20_000);
 });
 
 describe("tlsFor", () => {

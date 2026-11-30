@@ -293,6 +293,23 @@ describe("GET /upload-media", () => {
       expect(body.length).toBeGreaterThan(0);
     }));
 
+  it("returns more than 1000 rows", () =>
+    withChangelog(
+      [],
+      async (get) => {
+        expect((await get<unknown[]>("/upload-media")).body.length).toBeGreaterThan(1000);
+      },
+      (tx) =>
+        tx.insert(media).values(
+          Array.from({ length: 1001 }, () => ({
+            species_id: 3,
+            species_name: "x",
+            media_type: "image",
+            download_link: "x",
+          })),
+        ),
+    ));
+
   const app = createApp({ db: local.db });
   it.each([
     ["no token", {}, "missing admin token"],
@@ -406,12 +423,31 @@ describe("CORS", () => {
     expect(res.headers.get("access-control-allow-methods")).toBe("GET,POST,PUT,DELETE,OPTIONS");
   });
 
-  it("every answer has Vary: Origin, so a shared cache keeps one copy per origin", async () => {
-    for (const origin of [ORIGIN, "https://evil.example", undefined]) {
-      const res = await app.request("/api/health", { headers: origin ? { Origin: origin } : {} });
-      expect(res.headers.get("vary")).toContain("Origin");
-    }
-  });
+  it.each(["/api/health", "/nope", "/upload-media", "/api/species/changes", "/api/bundle?fail"])(
+    "%s has Vary: Origin for an allowed, a refused and a missing origin",
+    async (path) => {
+      const offline = createDb("postgresql://postgres:postgres@%2Fnonexistent-socket-dir/postgres");
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const target = path.includes("fail")
+        ? createApp({ db: offline.db, corsOrigins: [ORIGIN] })
+        : app;
+      for (const origin of [ORIGIN, "https://evil.example", undefined]) {
+        for (const method of ["GET", "POST"]) {
+          const res = await target.request(path, {
+            method,
+            headers: origin ? { Origin: origin } : {},
+          });
+          expect([method, origin, res.headers.get("vary")]).toEqual([
+            method,
+            origin,
+            expect.stringContaining("Origin"),
+          ]);
+        }
+      }
+      log.mockRestore();
+      await offline.close();
+    },
+  );
 
   it("the allow-list ignores case", async () => {
     const res = await app.request("/api/health", { headers: { Origin: "HTTP://LOCALHOST:5173" } });
