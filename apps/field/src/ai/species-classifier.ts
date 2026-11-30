@@ -122,7 +122,6 @@ async function readImagePixels(file: File): Promise<{
   const bitmap = await createImageBitmap(file, {
     imageOrientation: "from-image",
     colorSpaceConversion: "none",
-    premultiplyAlpha: "none",
   });
 
   try {

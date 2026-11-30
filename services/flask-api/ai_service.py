@@ -1,4 +1,3 @@
-
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
@@ -78,9 +77,7 @@ def load_model(
     interpreter = Interpreter(model_path=str(model_path))
     interpreter.allocate_tensors()
 
-    input_shape = tuple(
-        int(size) for size in interpreter.get_input_details()[0]["shape"]
-    )
+    input_shape = tuple(int(size) for size in interpreter.get_input_details()[0]["shape"])
     expected_input_shape = (1, IMAGE_HEIGHT, IMAGE_WIDTH, IMAGE_CHANNELS)
 
     if input_shape != expected_input_shape:
@@ -110,16 +107,8 @@ def resize_bilinear(image: np.ndarray, height: int, width: int) -> np.ndarray:
     """
     source_height, source_width = image.shape[:2]
 
-    rows = np.clip(
-        (np.arange(height) + 0.5) * (source_height / height) - 0.5,
-        0,
-        source_height - 1,
-    )
-    cols = np.clip(
-        (np.arange(width) + 0.5) * (source_width / width) - 0.5,
-        0,
-        source_width - 1,
-    )
+    rows = np.clip((np.arange(height) + 0.5) * (source_height / height) - 0.5, 0, source_height - 1)
+    cols = np.clip((np.arange(width) + 0.5) * (source_width / width) - 0.5, 0, source_width - 1)
 
     top = np.floor(rows).astype(np.intp)
     left = np.floor(cols).astype(np.intp)
@@ -139,20 +128,16 @@ def resize_bilinear(image: np.ndarray, height: int, width: int) -> np.ndarray:
 
 
 def preprocess_image(image_source: ImageSource) -> np.ndarray:
-    """Decode, orient, convert and normalise an image for MobileNetV2."""
+    """Decode, orient, convert and normalise an image for MobileNetV2.
+
+    The image is rotated in place and only converted when it is not already
+    RGB, so a 12 megapixel phone photo is not copied several times over.
+    """
     with Image.open(image_source) as opened_image:
         opened_image.load()
         ImageOps.exif_transpose(opened_image, in_place=True)
-
-        if opened_image.mode == "RGB":
-            image_array = np.asarray(opened_image, dtype=np.uint8)
-        else:
-            rgba_image = opened_image.convert("RGBA")
-            image_array = np.array(rgba_image, dtype=np.uint8)
-
-            fully_transparent = image_array[:, :, 3] == 0
-            image_array[fully_transparent, :3] = 0
-            image_array = image_array[:, :, :3]
+        rgb_image = opened_image if opened_image.mode == "RGB" else opened_image.convert("RGB")
+        image_array = np.asarray(rgb_image, dtype=np.uint8)
 
     resized_image = resize_bilinear(image_array, IMAGE_HEIGHT, IMAGE_WIDTH)
     normalised_image = resized_image / np.float32(255.0)
@@ -191,9 +176,9 @@ def postprocess_prediction(
     class_index = int(np.argmax(probabilities))
     confidence = float(probabilities[class_index])
     uncertain = (
-        confidence
-        < confidence_threshold - CONFIDENCE_COMPARISON_TOLERANCE
-    )
+    confidence
+    < confidence_threshold - CONFIDENCE_COMPARISON_TOLERANCE
+)
 
     return {
         "class_index": class_index,
@@ -224,7 +209,6 @@ def get_configured_confidence_threshold() -> float:
 
     return threshold
 
-
 class SpeciesIdentificationService:
     """Reusable model service that loads its model and labels once."""
 
@@ -243,7 +227,7 @@ class SpeciesIdentificationService:
         self._inference_lock = Lock()
 
     def identify(self, image_source: ImageSource) -> dict:
-        """Identify one image using the shared model.
+        """Identify the species in one image.
 
         A LiteRT interpreter is not safe to share between threads, so a lock
         serialises inference when the API runs with threaded workers.

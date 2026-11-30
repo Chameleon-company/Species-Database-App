@@ -22,13 +22,10 @@ const litertRuntimeFiles = [
   "litert_wasm_compat_internal.wasm",
 ];
 
-let isBuild = false;
 function litertRuntime(): Plugin {
   return {
     name: "litert-runtime",
-    configResolved(config) {
-      isBuild = config.command === "build";
-    },
+    apply: "serve",
     configureServer(server) {
       server.middlewares.use("/__evaluation_results.csv", (_request, response) => {
         response.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -92,29 +89,6 @@ function litertRuntime(): Plugin {
       server.middlewares.use("/class_labels.txt", (_request, response) => {
         response.setHeader("Content-Type", "text/plain; charset=utf-8");
         response.end(readFileSync(labelsPath));
-      });
-    },
-
-    buildStart() {
-      if (!isBuild) return;
-      for (const fileName of litertRuntimeFiles) {
-        this.emitFile({
-          type: "asset",
-          fileName: `litert/${fileName}`,
-          source: readFileSync(join(litertWasmDirectory, fileName)),
-        });
-      }
-
-      this.emitFile({
-        type: "asset",
-        fileName: modelFileName,
-        source: readFileSync(modelPath),
-      });
-
-      this.emitFile({
-        type: "asset",
-        fileName: "class_labels.txt",
-        source: readFileSync(labelsPath),
       });
     },
   };
