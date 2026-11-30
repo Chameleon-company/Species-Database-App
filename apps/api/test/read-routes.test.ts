@@ -329,14 +329,18 @@ describe("GET /upload-media", () => {
 describe("a path or a method that no route has", () => {
   const app = createApp({ db: local.db });
 
-  it.each(["/nope", "/api/bundle/", "/api/Bundle", "/api/species/1"])(
-    "%s gets 404",
-    async (path) => {
-      const res = await app.request(path);
-      expect(res.status).toBe(404);
-      expect(await res.json()).toEqual({ error: "endpoint not found" });
-    },
-  );
+  it.each([
+    "/nope",
+    "/api/bundle/",
+    "/api/Bundle",
+    "/api/species/1",
+    "//api/bundle",
+    "/api//bundle",
+  ])("%s gets 404", async (path) => {
+    const res = await app.request(path);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "endpoint not found" });
+  });
 
   it.each(["/api/bundle", "/api/species/changes", "/upload-media", "/health"])(
     "POST %s gets 405",

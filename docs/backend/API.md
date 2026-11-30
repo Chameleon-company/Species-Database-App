@@ -236,8 +236,10 @@ For the same database, each answer is the same as the Flask answer, with these d
 - `POST /upload-media` is not on the Hono API, which answers `405`.
 - `405` carries an `Allow` header.
   Flask sends none.
-- A path with `//` is `404`.
-  Flask answers `200`.
+- A path that starts with `//` is `404`.
+  Flask answers the route.
+- A path with `//` inside, such as `/api//bundle`, is `404`.
+  Flask redirects with `308` to the path with one slash.
 - CORS allows the exact origins in `CORS_ORIGINS`.
   It ignores case and treats `*` as text.
   Every answer carries `Vary: Origin`.
