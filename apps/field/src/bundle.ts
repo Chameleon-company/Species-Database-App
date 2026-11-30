@@ -1,27 +1,5 @@
-/** A species row as `/api/bundle` returns it. Rows carry more columns than these; they are kept. */
-export type Species = {
-  species_id: number;
-  scientific_name: string;
-  common_name: string;
-  [column: string]: unknown;
-};
-
-export type Media = {
-  media_id: number;
-  species_id: number;
-  media_type: string | null;
-  download_link: string;
-  alt_text: string | null;
-  /** Starts at 1 and goes up whenever the file behind `download_link` changes. */
-  storage_version: number;
-};
-
-export type Bundle = {
-  version: number;
-  species_en: Species[];
-  species_tet: Species[];
-  media: Media[];
-};
+import type { Bundle } from "@sda/shared/bundle";
+import type { Species } from "@sda/shared/species";
 
 /** `/api/bundle`, or nothing new when the server answers 304 to a stored ETag. */
 export type BundleResult =

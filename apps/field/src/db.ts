@@ -1,4 +1,6 @@
-import type { Bundle, Media, Species } from "./bundle.ts";
+import type { Bundle } from "@sda/shared/bundle";
+import type { Media } from "@sda/shared/media";
+import type { Species } from "@sda/shared/species";
 
 /**
  * Stores:
@@ -96,7 +98,6 @@ export type IncrementalChange = {
   species_tet: Species[];
   deletedSpeciesIds: number[];
 };
-
 
 export async function applyIncremental(
   db: IDBDatabase,
