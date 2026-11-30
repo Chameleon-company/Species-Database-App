@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createDb, type Db } from "../src/db.ts";
 import { changelog, media, species_en, species_tet } from "../src/db/schema.ts";
@@ -268,7 +268,18 @@ describe("since_version", () => {
 
   it.each(routes)("%s reads the spellings of a number that Flask reads", (path) =>
     withChangelog([{ version: 5 }], async (get) => {
-      for (const text of ["5", "+5", "%205%20", "0_5", "005", "%2B5", "%C2%855"]) {
+      for (const text of [
+        "5",
+        "+5",
+        "%205%20",
+        "%095%0A",
+        "%C2%A05",
+        "%E3%80%805",
+        "%C2%855",
+        "0_5",
+        "005",
+        "%2B5",
+      ]) {
         const { status, body } = await get(`${path}?since_version=${text}`);
         expect([text, status, body.latest_version]).toEqual([text, 200, 5]);
       }
@@ -346,8 +357,18 @@ describe("a path that no route has", () => {
       expect([method, (await app.request("/nope", { method })).status]).toEqual([method, 404]);
     }
   });
+
+  it("answers a preflight on a path that no route has with 204", async () => {
+    const allowed = createApp({ db: local.db, corsOrigins: [ORIGIN] });
+    const res = await allowed.request("/nope", {
+      method: "OPTIONS",
+      headers: { Origin: ORIGIN, "Access-Control-Request-Method": "GET" },
+    });
+    expect(res.status).toBe(204);
+  });
 });
 
+/** The HEAD status of each GET route. The sync routes answer 400 without `since_version`. */
 const HEAD_STATUS: Record<string, number> = {
   "/api/bundle": 200,
   "/api/health": 200,
@@ -387,6 +408,27 @@ describe("every GET route", () => {
       const options = await app.request(path, { method: "OPTIONS" });
       expect([path, options.status, options.headers.get("allow")]).toEqual([path, 200, allow]);
     }
+  });
+});
+
+describe("GET /health", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it("answers 500 when the database does not answer in 3 seconds", async () => {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const never = {
+      select: () => never,
+      from: () => never,
+      limit: () => never,
+      execute: () => new Promise(() => {}),
+    };
+    const answer = createApp({ db: never as unknown as Db }).request("/health");
+    await vi.advanceTimersByTimeAsync(3000);
+    const res = await answer;
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ status: "unhealthy", database: "disconnected" });
+    log.mockRestore();
   });
 });
 
