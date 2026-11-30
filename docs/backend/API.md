@@ -2,7 +2,8 @@
 
 Flask API for the Rai Matak Species Guide. Base URL in local development is `http://localhost:5000`.
 
-The new Hono API in `apps/api` serves `/api/health` and `/health` so far, at `http://127.0.0.1:3000` in local development.
+The new Hono API in `apps/api` runs at `http://127.0.0.1:3000` in local development.
+It serves `/api/health`, `/health` and the routes in [Read routes on the Hono API](#read-routes-on-the-hono-api).
 Every other route is on Flask only.
 
 This document describes the API as it stands on the `backend` branch, which is `master` plus the six features listed under [Recent additions](#recent-additions).
@@ -202,6 +203,33 @@ GET /api/species/search 200 0.04s
 ```
 
 ---
+
+## Read routes on the Hono API
+
+`apps/api` serves these routes.
+Flask serves them too, and the admin and the field apps call Flask.
+
+| Method | Path | Auth |
+|---|---|---|
+| GET | `/api/bundle` | Public |
+| GET | `/api/species/changes` | Public |
+| GET | `/api/species/incremental` | Public |
+| GET | `/upload-media` | Admin |
+
+For the same database, each answer is the same as the Flask answer, with these differences:
+
+- `/api/bundle` and `/upload-media` return every row. Flask stops at the PostgREST row limit, which is 1000 by default.
+- `/api/bundle` and `/api/species/incremental` read one snapshot, so a write during a request cannot mix old and new rows.
+- A database error is `500` with `{"error": "internal server error", "type": "APIError"}`. The log has the cause. Flask puts the database message in `error`.
+- `since_version` accepts ASCII digits only. Flask also accepts other Unicode digits and spaces. A value outside the `integer` range is a `500` on both.
+- `POST /upload-media` is not on the Hono API, which answers `405`.
+- A path with `//` is `404`. Flask merges the slashes.
+- CORS allows the exact origins in `CORS_ORIGINS`, without case, and treats `*` as text. A request with no `Origin` gets no CORS header.
+- A preflight from an allowed origin is `204` with the full list of methods and headers. Flask answers `200`.
+
+Every admin route on the Hono API goes through `requireAdmin` in `apps/api/src/require-admin.ts`.
+It refuses each request with `401`, and the error is `missing admin token` or `invalid token`.
+No token opens it.
 
 ## Recent additions
 

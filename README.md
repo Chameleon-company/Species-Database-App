@@ -297,6 +297,8 @@ pnpm run dev:api
 
 The Hono API reads `DATABASE_URL` from the root `.env`, and prints the database host when it starts.
 It queries Postgres with Drizzle over postgres.js.
+It reads `CORS_ORIGINS` from the same file for the origins that browsers may call it from.
+The Hono API serves the read routes in [docs/backend/API.md](docs/backend/API.md#read-routes-on-the-hono-api).
 `pnpm gen:types` writes its schema to `apps/api/src/db/schema.ts`.
 Do not edit that file by hand.
 On a hosted project, `DATABASE_URL` is the Supavisor session pooler on port 5432 as the `postgres` role.
@@ -456,7 +458,8 @@ Their values live only in the Render dashboard, never in git.
 Every other value in `render.yaml` is public.
 
 The Hono API runs as the `species-database-hono-api` service.
-It reads only `DATABASE_URL`, which is also `sync: false` and lives only in the Render dashboard.
+It reads `DATABASE_URL`, which is also `sync: false` and lives only in the Render dashboard.
+It also reads `CORS_ORIGINS`, but `render.yaml` does not set it for this service, so it allows no browser origin.
 No traffic goes to it yet.
 The admin and the field app still call the Flask API.
 Keep the admin origin first in `CORS_ORIGINS`, because the API links to the first origin.
