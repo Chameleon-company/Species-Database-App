@@ -432,7 +432,11 @@ describe("GET /health", () => {
     const res = await request;
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ status: "unhealthy", database: "disconnected" });
-    expect(log.mock.calls[0]?.[1]).toMatchObject({ message: "no answer in 3000 ms" });
+    expect(log).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(
+      "health check failed:",
+      expect.objectContaining({ message: "no answer in 3000 ms" }),
+    );
   });
 });
 
