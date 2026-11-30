@@ -341,7 +341,21 @@ describe("a path that no route has", () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "endpoint not found" });
   });
+  it("answers 404 to every method", async () => {
+    for (const method of ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]) {
+      expect([method, (await app.request("/nope", { method })).status]).toEqual([method, 404]);
+    }
+  });
 });
+
+const HEAD_STATUS: Record<string, number> = {
+  "/api/bundle": 200,
+  "/api/health": 200,
+  "/api/species/changes": 400,
+  "/api/species/incremental": 400,
+  "/health": 200,
+  "/upload-media": 401,
+};
 
 describe("every GET route", () => {
   it("answers 405 with Allow to other methods, and lists the methods for OPTIONS", async () => {
@@ -367,7 +381,7 @@ describe("every GET route", () => {
           { error: "method not allowed" },
         ]);
       }
-      const status = path === "/upload-media" ? 401 : path.startsWith("/api/species/") ? 400 : 200;
+      const status = HEAD_STATUS[path];
       const head = await app.request(path, { method: "HEAD" });
       expect([path, head.status, await head.text()]).toEqual([path, status, ""]);
       const options = await app.request(path, { method: "OPTIONS" });
@@ -387,7 +401,7 @@ describe("database errors", () => {
     [incremental(1), failure],
     ["/upload-media", failure],
     ["/health", { status: "unhealthy", database: "disconnected" }],
-  ])("%s returns 500 with no database message, and the log has it", async (path, body) => {
+  ])("%s answers 500 with fixed text, and the log has the error", async (path, body) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const app = createApp({
@@ -403,6 +417,7 @@ describe("database errors", () => {
         const allowed = origin === ORIGIN ? ORIGIN : null;
         expect(res.headers.get("access-control-allow-origin")).toBe(allowed);
         expect(res.headers.get("vary")).toContain("Origin");
+        expect(log).toHaveBeenCalledOnce();
         expect(log.mock.calls[0]?.[1]).toBeInstanceOf(Error);
       }
     } finally {
@@ -414,12 +429,16 @@ describe("database errors", () => {
     "a since_version of %s, outside the integer range, returns 500",
     async (text) => {
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
-      for (const path of [changes(text), incremental(text)]) {
-        const res = await createApp({ db: local.db }).request(path);
-        expect(res.status).toBe(500);
-        expect(await res.json()).toEqual(failure);
+      try {
+        for (const path of [changes(text), incremental(text)]) {
+          const res = await createApp({ db: local.db }).request(path);
+          expect(res.status).toBe(500);
+          expect(await res.json()).toEqual(failure);
+        }
+        expect(log).toHaveBeenCalledTimes(2);
+      } finally {
+        log.mockRestore();
       }
-      log.mockRestore();
     },
   );
 });
