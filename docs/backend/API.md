@@ -218,14 +218,24 @@ Flask serves them too, and the admin and the field apps call Flask.
 
 For the same database, each answer is the same as the Flask answer, with these differences:
 
-- `/api/bundle` and `/upload-media` return every row. Flask stops at the PostgREST row limit, which is 1000 by default.
-- `/api/bundle` and `/api/species/incremental` read one snapshot, so a write during a request cannot mix old and new rows.
-- A database error is `500` with `{"error": "internal server error", "type": "APIError"}`. The log has the cause. Flask puts the database message in `error`.
-- `since_version` accepts ASCII digits only. Flask also accepts other Unicode digits and spaces. A value outside the `integer` range is a `500` on both.
+- `/api/bundle` and `/upload-media` return every row.
+  Flask stops at the PostgREST row limit, which is 1000 by default.
+- `/api/bundle` and `/api/species/incremental` read one snapshot.
+  A write during a request cannot mix old and new rows.
+- A database error is `500` with `{"error": "internal server error", "type": "APIError"}`.
+  The log has the cause.
+  Flask puts the database message in `error`.
+- `since_version` accepts ASCII digits only.
+  Flask also accepts other Unicode digits and spaces.
+  A value outside the `integer` range is a `500` on both.
 - `POST /upload-media` is not on the Hono API, which answers `405`.
-- A path with `//` is `404`. Flask merges the slashes.
-- CORS allows the exact origins in `CORS_ORIGINS`, without case, and treats `*` as text. A request with no `Origin` gets no CORS header.
-- A preflight from an allowed origin is `204` with the full list of methods and headers. Flask answers `200`.
+- A path with `//` is `404`.
+  Flask merges the slashes.
+- CORS allows the exact origins in `CORS_ORIGINS`.
+  It ignores case and treats `*` as text.
+  A request with no `Origin` gets no CORS header.
+- A preflight from an allowed origin is `204` with the full list of methods and headers.
+  Flask answers `200`.
 
 Every admin route on the Hono API goes through `requireAdmin` in `apps/api/src/require-admin.ts`.
 It refuses each request with `401`, and the error is `missing admin token` or `invalid token`.

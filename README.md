@@ -459,7 +459,8 @@ Every other value in `render.yaml` is public.
 
 The Hono API runs as the `species-database-hono-api` service.
 It reads `DATABASE_URL`, which is also `sync: false` and lives only in the Render dashboard.
-It also reads `CORS_ORIGINS`, but `render.yaml` does not set it for this service, so it allows no browser origin.
+It also reads `CORS_ORIGINS`.
+`render.yaml` does not set that for this service, and then no browser origin is allowed.
 No traffic goes to it yet.
 The admin and the field app still call the Flask API.
 Keep the admin origin first in `CORS_ORIGINS`, because the API links to the first origin.
