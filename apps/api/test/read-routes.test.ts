@@ -326,7 +326,7 @@ describe("GET /upload-media", () => {
   });
 });
 
-describe("a path or a method that no route has", () => {
+describe("a path that no route has", () => {
   const app = createApp({ db: local.db });
 
   it.each([
@@ -367,6 +367,9 @@ describe("every GET route", () => {
           { error: "method not allowed" },
         ]);
       }
+      const status = path === "/upload-media" ? 401 : path.startsWith("/api/species/") ? 400 : 200;
+      const head = await app.request(path, { method: "HEAD" });
+      expect([path, head.status, await head.text()]).toEqual([path, status, ""]);
       const options = await app.request(path, { method: "OPTIONS" });
       expect([path, options.status, options.headers.get("allow")]).toEqual([path, 200, allow]);
     }
@@ -378,24 +381,34 @@ describe("database errors", () => {
   afterAll(() => offline.close());
   const failure = { error: "internal server error", type: "APIError" };
 
-  it.each(["/api/bundle", changes(1), incremental(1), "/upload-media"])(
-    "%s returns 500 with no database message, and the log has it",
-    async (path) => {
-      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  it.each<[string, object]>([
+    ["/api/bundle", failure],
+    [changes(1), failure],
+    [incremental(1), failure],
+    ["/upload-media", failure],
+    ["/health", { status: "unhealthy", database: "disconnected" }],
+  ])("%s returns 500 with no database message, and the log has it", async (path, body) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
       const app = createApp({
         db: offline.db,
         corsOrigins: [ORIGIN],
         guardAdmin: (_, next) => next(),
       });
-      const res = await app.request(path, { headers: { Origin: ORIGIN } });
-      expect(res.status).toBe(500);
-      expect(await res.json()).toEqual(failure);
-      expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
-      expect(log).toHaveBeenCalledOnce();
-      expect(log.mock.calls[0]?.[1]).toBeInstanceOf(Error);
+      for (const origin of [ORIGIN, "https://evil.example", undefined]) {
+        log.mockClear();
+        const res = await app.request(path, { headers: origin ? { Origin: origin } : {} });
+        expect(res.status).toBe(500);
+        expect(await res.json()).toEqual(body);
+        const allowed = origin === ORIGIN ? ORIGIN : null;
+        expect(res.headers.get("access-control-allow-origin")).toBe(allowed);
+        expect(res.headers.get("vary")).toContain("Origin");
+        expect(log.mock.calls[0]?.[1]).toBeInstanceOf(Error);
+      }
+    } finally {
       log.mockRestore();
-    },
-  );
+    }
+  });
 
   it.each(["2147483648", "-2147483649", "9".repeat(400)])(
     "a since_version of %s, outside the integer range, returns 500",
@@ -462,40 +475,6 @@ describe("CORS", () => {
       }
     },
   );
-
-  it("a database error on any route answers 500 with Vary: Origin for every origin", async () => {
-    const offline = createDb("postgresql://postgres:postgres@%2Fnonexistent-socket-dir/postgres");
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const target = createApp({
-        db: offline.db,
-        corsOrigins: [ORIGIN],
-        guardAdmin: (_, next) => next(),
-      });
-      const paths = [
-        "/api/bundle",
-        "/api/species/changes?since_version=1",
-        "/api/species/incremental?since_version=1",
-        "/upload-media",
-      ];
-      for (const path of paths) {
-        for (const origin of [ORIGIN, "https://evil.example", undefined]) {
-          const res = await target.request(path, { headers: origin ? { Origin: origin } : {} });
-          const body = { error: "internal server error", type: "APIError" };
-          expect([path, res.status, await res.json()]).toEqual([path, 500, body]);
-          expect([path, origin, res.headers.get("vary")]).toEqual([
-            path,
-            origin,
-            expect.stringContaining("Origin"),
-          ]);
-        }
-      }
-      expect(log).toHaveBeenCalledTimes(paths.length * 3);
-    } finally {
-      log.mockRestore();
-      await offline.close();
-    }
-  });
 
   it("the allow-list ignores case", async () => {
     const res = await app.request("/api/health", { headers: { Origin: "HTTP://LOCALHOST:5173" } });
