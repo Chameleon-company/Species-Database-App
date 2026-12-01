@@ -355,6 +355,24 @@ describe("PUT /api/species/:id", () => {
       expect((await inMedia(tx, other))?.species_name).toBe("Other");
     }));
 
+  it("repairs a media row that still has an old name, also when the name does not change", () =>
+    rolledBack(async (call, tx) => {
+      const id = await addSpecies(tx, "Same");
+      const photo = await addMedia(tx, id, "Before the rename in Flask");
+      const body = { scientific_name: "Same", habitat_tetum: "x" };
+      expect((await call("PUT", `/api/species/${id}`, body)).status).toBe(200);
+      expect((await inMedia(tx, photo))?.species_name).toBe("Same");
+    }));
+
+  it("edits a species whose name differs from another one only in case", () =>
+    rolledBack(async (call, tx) => {
+      await addSpecies(tx, "Acacia");
+      const id = await addSpecies(tx, "acacia");
+      const body = { scientific_name: "acacia", habitat: "h", habitat_tetum: "x" };
+      expect((await call("PUT", `/api/species/${id}`, body)).status).toBe(200);
+      expect((await inEnglish(tx, id))[0]?.habitat).toBe("h");
+    }));
+
   it("answers 409 for the name of another species, and writes nothing", () =>
     rolledBack(async (call, tx) => {
       await addSpecies(tx, "Taken");
@@ -363,9 +381,11 @@ describe("PUT /api/species/:id", () => {
       expect((await call("PUT", `/api/species/${id}`, body)).status).toBe(409);
       const other = { ...body, scientific_name: "tAKEN" };
       expect((await call("PUT", `/api/species/${id}`, other)).status).toBe(409);
+      const count = await tx.$count(species_en);
       expect(
         (await call("POST", "/species", speciesBody({ scientific_name: "TAKEN" }))).status,
       ).toBe(409);
+      expect(await tx.$count(species_en)).toBe(count);
       expect((await inEnglish(tx, id))[0]).toMatchObject({
         scientific_name: "Mine",
         habitat: null,

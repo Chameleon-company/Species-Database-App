@@ -273,7 +273,7 @@ describe("POST /upload-media/file", () => {
       [],
     ],
   ])("checks the pixels of a small %s", (_, file, grow, marker) =>
-    withUploads(async ({ post }) => {
+    withUploads(async ({ post, fake }) => {
       const big = new Uint8Array(file);
       const at = big.findIndex((byte, i) => byte === marker[0] && big[i + 1] === marker[1]);
       const answers = [];
@@ -282,6 +282,7 @@ describe("POST /upload-media/file", () => {
         answers.push((await post(big)).status);
       }
       expect(answers).toEqual([201, 413]);
+      expect(fake.stored).toHaveLength(1);
     }),
   );
 

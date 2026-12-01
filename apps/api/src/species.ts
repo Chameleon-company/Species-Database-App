@@ -93,12 +93,12 @@ export async function createSpecies(db: Db, body: Body): Promise<Reply> {
   });
 }
 
-const has = async (tx: Tx, table: typeof species_en | typeof species_tet, species_id: number) =>
+const hasTetum = async (tx: Tx, species_id: number) =>
   (
     await tx
-      .select({ species_id: table.species_id })
-      .from(table)
-      .where(eq(table.species_id, species_id))
+      .select({ species_id: species_tet.species_id })
+      .from(species_tet)
+      .where(eq(species_tet.species_id, species_id))
       .limit(1)
   ).length > 0;
 
@@ -111,11 +111,17 @@ export async function updateSpecies(db: Db, species_id: number, body: Body): Pro
   if (invalid.length) return refuseKeys(invalid);
 
   return writeTransaction(db, async (tx) => {
-    if (!(await has(tx, species_en, species_id))) return failure(404, "species not found");
-    if (!(await has(tx, species_tet, species_id))) return failure(404, "tetum species not found");
+    const [current] = await tx
+      .select({ scientific_name: species_en.scientific_name })
+      .from(species_en)
+      .where(eq(species_en.species_id, species_id));
+    if (!current) return failure(404, "species not found");
+    if (!(await hasTetum(tx, species_id))) return failure(404, "tetum species not found");
     const { scientific_name } = english;
     if (scientific_name !== undefined) {
-      if (await isTaken(tx, scientific_name, species_id)) return taken(scientific_name);
+      const renamed = scientific_name !== current.scientific_name;
+      if (renamed && (await isTaken(tx, scientific_name, species_id)))
+        return taken(scientific_name);
       await tx
         .update(media)
         .set({ species_name: scientific_name })

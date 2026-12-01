@@ -288,7 +288,7 @@ The other write routes of Flask are not on the Hono API.
 
 Each route goes through `requireAdmin` before it reads a body.
 A write uses one transaction.
-It first locks `changelog` in `EXCLUSIVE` mode, as the changelog trigger of SDA-A12 (migration 004) does.
+It first locks `changelog` in `EXCLUSIVE` mode, as the changelog trigger of SDA-A12 (PR 280, migration 004) does.
 Writes run one at a time, also a write that changes nothing.
 A write that waits more than 10 seconds for the lock is `500` and stores nothing.
 A write that waits holds one of the 5 pool connections that the reads and `/health` share.
@@ -376,8 +376,10 @@ BMP, TIFF, ICO, JPEG 2000, PSD and AVIF images are `415` on both.
   Flask keeps the old name there, and the admin then cannot edit those rows.
 - A species name that another species has, without case, is `409` on `POST` and `PUT`.
   Flask compares with case on `POST`, and stores the name twice on `PUT`.
-- An empty or blank scientific name is `400` on `PUT`.
+- A mandatory field with only spaces is `400` on `POST`.
   Flask stores it.
+- An empty or blank English scientific name is `400` on `PUT`.
+  Flask stores it, and both store any other blank field there.
 - `PUT /upload-media/<media_id>` stores the name that the species has.
   Flask stores the text of the request, which can differ in case.
 - A multipart body that ends before its Content-Length is not stored.
