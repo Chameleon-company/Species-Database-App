@@ -440,7 +440,7 @@ Production runs on Render, and `render.yaml` defines every service.
 
 | Supabase project | Ref | Use |
 | --- | --- | --- |
-| `species-database-dev` | `tdiquvydwzxmtludjmpe` | Shared test project. Local development does not use it. |
+| `species-database-dev` | `tdiquvydwzxmtludjmpe` | Shared test project. It holds a copy of the production species and media. Local development does not use it. |
 | `species-database-prod` | `oppcngtkhywxsazeqqet` | Production only. Its keys live in Render. |
 
 | Service | URL | Source |
@@ -468,13 +468,98 @@ Keep the admin origin first in `CORS_ORIGINS`, because the API links to the firs
 
 Render links each service to its Blueprint entry by service name.
 Renaming a service does not change its `onrender.com` URL.
-The Android app and the field app hardcode these URLs.
+The Android app, the field app and `apps/api/scripts/copy-prod-to-dev.ts` hardcode these URLs.
 A new service URL needs a new app release.
 
 The API runs in Render's `singapore` region, beside the Supabase projects in `ap-southeast-1`.
 Render has no Australian region.
 Render cannot move a service to another region.
 A region change needs a new service.
+
+### Copy production data to dev
+
+The `Copy Production to Dev` workflow copies the live data from production to dev, and never back.
+It replaces all species, Tetum and media rows in the dev project.
+Every test change to those rows in dev is lost.
+
+A person with write access to the repository runs it:
+
+```bash
+gh workflow run copy-prod-to-dev.yml --ref master
+```
+
+The workflow runs `pnpm copy:prod-to-dev`, which does these steps:
+
+1. It checks that the URLs belong to the dev project.
+   It stops if they do not.
+2. It reads the rows from the public production API.
+3. It copies each media file from public production Storage to dev Storage.
+4. It saves the current dev rows as a JSON file in the private dev bucket `dev-row-saves`.
+5. It replaces the dev rows in one transaction.
+   The new media URLs point to dev Storage.
+
+It never reads or writes users, sessions, analytics or audit rows.
+It never writes to production.
+It adds one changelog row.
+Each device that uses dev then loads the full data at its next sync.
+A run with no new production data changes nothing.
+If a run fails, the dev rows stay as they were.
+Files that the run already copied stay in dev Storage.
+The next run skips them.
+It never deletes a file from dev Storage.
+It replaces a file at the same path.
+The undo script below does not bring that old file back.
+Delete old saves by hand in the dashboard.
+
+The dev project needs the public buckets `species_images`, `media` and `species_videos`.
+The Free plan allows 50 MB for each file.
+The run stops on a larger file.
+The first run downloads every file from production.
+Later runs download only changed files.
+The run stops when a production table reaches 1,000 rows.
+The production API returns at most 1,000 rows of each table.
+A larger table can arrive with rows cut off.
+
+A media link that is not in production Storage, such as a YouTube link, stays as it is.
+
+The secrets live in the GitHub environment `dev`.
+No key goes on your machine.
+Set it up in this order:
+
+1. Create the `dev` environment in the repository settings.
+2. Set its deployment branches to `master` only.
+   This stops a workflow on another branch from reading the secrets.
+3. Add these secrets to it:
+
+| Secret | Value |
+| --- | --- |
+| `DEV_SUPABASE_URL` | `https://tdiquvydwzxmtludjmpe.supabase.co` |
+| `DEV_SUPABASE_KEY` | A secret key of the dev project (`sb_secret_...`) |
+| `DEV_DATABASE_URL` | The session pooler URL of the dev project, with no query |
+
+To undo a copy, download the save that the workflow log names from dev Storage.
+Open the SQL editor of the dev project.
+Put the content of the save between the two `$save$` marks in this script.
+Then run it:
+
+```sql
+begin;
+lock table public.species_en, public.species_tet, public.media, public.changelog in share row exclusive mode;
+create temp table saved on commit drop as select $save$ PASTE HERE $save$::jsonb as rows;
+delete from public.species_en;
+insert into public.species_en select r.* from saved, jsonb_populate_recordset(null::public.species_en, rows->'species_en') r;
+insert into public.species_tet select r.* from saved, jsonb_populate_recordset(null::public.species_tet, rows->'species_tet') r;
+insert into public.media select r.* from saved, jsonb_populate_recordset(null::public.media, rows->'media') r;
+select setval(pg_get_serial_sequence('public.species_en', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_en', 'species_id')))) from public.species_en;
+select setval(pg_get_serial_sequence('public.species_tet', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_tet', 'species_id')))) from public.species_tet;
+select setval(pg_get_serial_sequence('public.media', 'media_id'), greatest(max(media_id), pg_sequence_last_value(pg_get_serial_sequence('public.media', 'media_id')))) from public.media;
+insert into public.changelog (version, entity_type, operation)
+  select coalesce(max(version), 1) + 1, 'media', 'UPDATE' from public.changelog;
+commit;
+```
+
+The delete also removes the Tetum and media rows.
+Their foreign keys cascade.
 
 ## Security and CI/CD
 
