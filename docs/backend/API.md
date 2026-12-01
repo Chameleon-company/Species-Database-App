@@ -287,15 +287,17 @@ Flask serves them too, and the admin calls Flask.
 The other write routes of Flask are not on the Hono API.
 
 Each route goes through `requireAdmin` before it reads a body.
-A write uses one transaction that first locks `changelog` in `EXCLUSIVE` mode, the mode of the changelog trigger of SDA-A12 (PR 280, migration 004).
+A write uses one transaction.
+It first locks `changelog` in `EXCLUSIVE` mode, as the changelog trigger of SDA-A12 (migration 004) does.
 Writes run one at a time, also a write that changes nothing.
 A write that waits more than 10 seconds for the lock is `500` and stores nothing.
+A write that waits holds one of the 5 pool connections that the reads and `/health` share.
 A trigger never waits for a row lock of another write from this API.
 A write that Flask or the dashboard runs takes the row lock first.
 One side of such a pair can end with a deadlock error.
 The Hono API then answers `500` and stores nothing.
 The API writes no changelog rows.
-That migration is not on `master` yet.
+The API does not check that the database has that trigger.
 Without it, a phone does not see a change that this API makes.
 Send no traffic to these routes before the database has it.
 
@@ -335,7 +337,6 @@ A file that differs from the Flask check:
 | A damaged WEBP whose flags or sizes are wrong | `400` | accepted |
 
 BMP, TIFF, ICO, JPEG 2000, PSD and AVIF images are `415` on both.
-A fuzz set of 19,694 files gives the same answer on both for 19,674 of them.
 
 ### Differences from Flask
 
@@ -354,8 +355,7 @@ A fuzz set of 19,694 files gives the same answer on both for 19,674 of them.
   Flask answers `200` for both.
 - `DELETE /api/species/<species_id>` removes the media rows, the Tetum row and the English row in one transaction.
   Flask removes the two species rows, and the database must remove the media rows by a cascade.
-  `TableSchema.sql` has that foreign key.
-  Production did not have it on 2026-11-30, from a read of `pg_constraint`.
+  A database without the foreign key of `TableSchema.sql` keeps the media rows then.
   Stored files stay on both.
 - `PUT /upload-media/<media_id>` on an id that does not exist is always `404`.
   Flask answers `200` when the body has no link.
@@ -368,12 +368,16 @@ A fuzz set of 19,694 files gives the same answer on both for 19,674 of them.
 - The folder of a stored file has no empty part when the species name has no safe characters.
   Flask puts an empty folder in `path` and stores the file in `Photos/`.
 - A Unicode surrogate without its pair is `400` in a text field.
-- A species text that is too long and a NUL character are `400`, and an id outside the `integer` range is `404`.
+- A species text that is too long is `400`.
+  A NUL character is `400` in every text field.
+  An id outside the `integer` range is `404`.
   Flask answers `500` with the database message.
 - A new scientific name in `PUT /api/species/<species_id>` also goes to the media rows of the species.
   Flask keeps the old name there, and the admin then cannot edit those rows.
-- `PUT /api/species/<species_id>` with the name of another species is `409`.
-  Flask stores the name twice.
+- A species name that another species has, without case, is `409` on `POST` and `PUT`.
+  Flask compares with case on `POST`, and stores the name twice on `PUT`.
+- An empty or blank scientific name is `400` on `PUT`.
+  Flask stores it.
 - `PUT /upload-media/<media_id>` stores the name that the species has.
   Flask stores the text of the request, which can differ in case.
 - A multipart body that ends before its Content-Length is not stored.

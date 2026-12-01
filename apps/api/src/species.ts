@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, ne } from "drizzle-orm";
+import { and, eq, getTableColumns, ne, sql } from "drizzle-orm";
 import { writeTransaction, type Db, type Tx } from "./db.ts";
 import { media, species_en, species_tet } from "./db/schema.ts";
 import { failure, fits, isText, type Reply } from "./json.ts";
@@ -41,13 +41,15 @@ const isValid = (name: Field, value: unknown) =>
 
 /**
  * The body keys of one language whose value the column cannot hold. A `complete` body also needs
- * every key but the definition, and text in each mandatory one.
+ * every key but the definition, and text in each mandatory one. An incomplete body needs text only
+ * in the English scientific name, because media rows and uploads find the species by it.
  */
 const invalidKeys = (body: Body, suffix: string, complete: boolean) =>
   FIELDS.filter((name) => {
     const value = body[`${name}${suffix}`];
     if (value === undefined) return complete && name !== "definition";
-    return !isValid(name, value) || (complete && COLUMNS[name].notNull && value === "");
+    const needsText = complete ? COLUMNS[name].notNull : `${name}${suffix}` === "scientific_name";
+    return !isValid(name, value) || (needsText && isText(value) && value.trim() === "");
   }).map((name) => `${name}${suffix}`);
 
 const refuseKeys = (keys: string[]) => failure(400, `${MANDATORY_ERROR}: ${keys.join(", ")}`);
@@ -57,7 +59,7 @@ const insertable = (body: Body, suffix: string) => ({
   ...fieldsOf(body, suffix),
 });
 
-/** True when a species other than `except` has the scientific name. */
+/** True when a species other than `except` has the scientific name, without case, as `findSpecies` looks it up. */
 const isTaken = async (tx: Tx, name: string, except?: number) =>
   (
     await tx
@@ -65,7 +67,7 @@ const isTaken = async (tx: Tx, name: string, except?: number) =>
       .from(species_en)
       .where(
         and(
-          eq(species_en.scientific_name, name),
+          sql`lower(${species_en.scientific_name}) = lower(${name})`,
           except === undefined ? undefined : ne(species_en.species_id, except),
         ),
       )

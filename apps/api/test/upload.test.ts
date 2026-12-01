@@ -251,23 +251,37 @@ describe("POST /upload-media/file", () => {
     [
       "JPEG",
       JPEG,
-      (view: DataView, at: number) => (view.setUint16(at + 5, 8001), view.setUint16(at + 7, 5000)),
+      (view: DataView, width: number, at: number) => (
+        view.setUint16(at + 5, width),
+        view.setUint16(at + 7, 5000)
+      ),
       [0xff, 0xc0],
     ],
     [
       "GIF",
       GIF,
-      (view: DataView) => (view.setUint16(6, 8001, true), view.setUint16(8, 5000, true)),
+      (view: DataView, width: number) => (
+        view.setUint16(6, width, true),
+        view.setUint16(8, 5000, true)
+      ),
       [],
     ],
-    ["WEBP", WEBP, (view: DataView) => view.setUint32(21, 8000 | (4999 << 14), true), []],
-  ])("answers 413 for a small %s of 8001 x 5000 pixels", (_, file, grow, marker) =>
-    withUploads(async ({ post, fake }) => {
+    [
+      "WEBP",
+      WEBP,
+      (view: DataView, width: number) => view.setUint32(21, (width - 1) | (4999 << 14), true),
+      [],
+    ],
+  ])("checks the pixels of a small %s", (_, file, grow, marker) =>
+    withUploads(async ({ post }) => {
       const big = new Uint8Array(file);
       const at = big.findIndex((byte, i) => byte === marker[0] && big[i + 1] === marker[1]);
-      grow(new DataView(big.buffer), at);
-      expect((await post(big)).status).toBe(413);
-      expect(fake.stored).toEqual([]);
+      const answers = [];
+      for (const width of [8000, 8001]) {
+        grow(new DataView(big.buffer), width, at);
+        answers.push((await post(big)).status);
+      }
+      expect(answers).toEqual([201, 413]);
     }),
   );
 

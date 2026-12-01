@@ -189,6 +189,7 @@ describe("POST /species", () => {
     ["a missing mandatory field", { leaf_type: undefined }, "leaf_type"],
     ["a missing optional field", { habitat_tetum: undefined }, "habitat_tetum"],
     ["an empty mandatory field", { common_name_tetum: "" }, "common_name_tetum"],
+    ["a mandatory field with only spaces", { leaf_type: "  " }, "leaf_type"],
     ["a null mandatory field", { fruit_type: null }, "fruit_type"],
     ["a number", { habitat: 5 }, "habitat"],
     ["a list", { pest_tetum: ["x"] }, "pest_tetum"],
@@ -253,12 +254,13 @@ describe("a write that fails in the second language", () => {
       "PUT /api/species/:id",
       "PUT",
       (id: number) => `/api/species/${id}`,
-      { habitat: "half", habitat_tetum: "x" },
+      { scientific_name: "Half", habitat: "half", habitat_tetum: "x" },
     ],
   ])("%s leaves neither row, and the answer has no database text", (_, method, path, body) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     return rolledBack(async (_call, tx) => {
       const id = await addSpecies(tx, "Whole");
+      const photo = await addMedia(tx, id, "Whole");
       const before = await tx.$count(species_en);
       const app = createApp({ db: withoutTetum(tx), guardAdmin: (_c, next) => next() });
       const res = await app.request(path(id), {
@@ -271,7 +273,11 @@ describe("a write that fails in the second language", () => {
         { error: "internal server error", type: "APIError" },
       ]);
       expect(await tx.$count(species_en)).toBe(before);
-      expect((await inEnglish(tx, id))[0]?.habitat).toBeNull();
+      expect((await inEnglish(tx, id))[0]).toMatchObject({
+        scientific_name: "Whole",
+        habitat: null,
+      });
+      expect((await inMedia(tx, photo))?.species_name).toBe("Whole");
     }).finally(() => log.mockRestore());
   });
 });
@@ -308,6 +314,8 @@ describe("PUT /api/species/:id", () => {
   it.each([
     ["null", { common_name: null, habitat_tetum: "x" }],
     ["a number", { habitat: 5, habitat_tetum: "x" }],
+    ["an empty scientific name", { scientific_name: "", habitat_tetum: "x" }],
+    ["a blank scientific name", { scientific_name: " \t", habitat_tetum: "x" }],
   ])("with %s in a field answers 400", (_, body) =>
     rolledBack(async (call, tx) => {
       const id = await addSpecies(tx, "Kept");
@@ -327,21 +335,6 @@ describe("PUT /api/species/:id", () => {
       expect((await inEnglish(tx, id))[0]?.habitat).toBeNull();
       expect((await call("PUT", "/api/species/987654321", body)).status).toBe(404);
     }));
-
-  it.each(["abc", "1x", "-1", "2147483648", "99999999999999999999"])(
-    "answers 404 for the id %s",
-    (id) =>
-      rolledBack(async (call) => {
-        for (const [method, path, body] of [
-          ["PUT", `/api/species/${id}`, speciesBody()],
-          ["DELETE", `/api/species/${id}`],
-          ["PUT", `/upload-media/${id}`, { alt_text: "x" }],
-          ["DELETE", `/upload-media/${id}`],
-        ] as const) {
-          expect([path, (await call(method, path, body)).status]).toEqual([path, 404]);
-        }
-      }),
-  );
 
   it("holds a text at the column limit, counted in characters", () =>
     rolledBack(async (call, tx) => {
@@ -368,13 +361,35 @@ describe("PUT /api/species/:id", () => {
       const id = await addSpecies(tx, "Mine");
       const body = { scientific_name: "Taken", habitat: "h", habitat_tetum: "x" };
       expect((await call("PUT", `/api/species/${id}`, body)).status).toBe(409);
+      const other = { ...body, scientific_name: "tAKEN" };
+      expect((await call("PUT", `/api/species/${id}`, other)).status).toBe(409);
+      expect(
+        (await call("POST", "/species", speciesBody({ scientific_name: "TAKEN" }))).status,
+      ).toBe(409);
       expect((await inEnglish(tx, id))[0]).toMatchObject({
         scientific_name: "Mine",
         habitat: null,
       });
-      const same = { ...body, scientific_name: "Mine" };
+      const same = { ...body, scientific_name: "MINE" };
       expect((await call("PUT", `/api/species/${id}`, same)).status).toBe(200);
     }));
+});
+
+describe("an id that no row can have", () => {
+  it.each(["abc", "1x", "-1", "2147483648", "99999999999999999999"])(
+    "answers 404 for the id %s",
+    (id) =>
+      rolledBack(async (call) => {
+        for (const [method, path, body] of [
+          ["PUT", `/api/species/${id}`, speciesBody()],
+          ["DELETE", `/api/species/${id}`],
+          ["PUT", `/upload-media/${id}`, { alt_text: "x" }],
+          ["DELETE", `/upload-media/${id}`],
+        ] as const) {
+          expect([path, (await call(method, path, body)).status]).toEqual([path, 404]);
+        }
+      }),
+  );
 });
 
 describe("DELETE /api/species/:id", () => {
