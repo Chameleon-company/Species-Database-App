@@ -9,7 +9,7 @@ import { requireAdmin } from "./require-admin.ts";
 import { createSpecies, deleteSpecies, updateSpecies } from "./species.ts";
 import type { Storage } from "./storage.ts";
 import { parseVersion, readBundle, readChanges, readIncremental } from "./sync.ts";
-import { uploadFile } from "./upload.ts";
+import { createQueue, uploadFile } from "./upload.ts";
 
 const HEALTH_TIMEOUT_MS = 3000;
 
@@ -51,7 +51,7 @@ const idOf = (c: Context) => {
 /**
  * The API as a runtime-neutral Hono app. Adapters such as server.ts serve it.
  * `guardAdmin` runs before each admin route. Only tests replace it. Without `storage`, a file
- * upload answers 503.
+ * upload answers 503. One upload runs at a time, because its file is in memory.
  */
 export function createApp({
   db,
@@ -65,6 +65,7 @@ export function createApp({
   guardAdmin?: MiddlewareHandler;
 }) {
   const app = new Hono();
+  const oneUpload = createQueue();
 
   app.use(allowOrigins(corsOrigins));
   app.notFound((c) => c.json({ error: "endpoint not found" }, 404));
@@ -125,7 +126,7 @@ export function createApp({
     send(
       c,
       storage
-        ? await uploadFile(db, storage, c.req.raw)
+        ? await oneUpload(() => uploadFile(db, storage, c.req.raw))
         : failure(503, "file upload is not configured"),
     ),
   );

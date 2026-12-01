@@ -476,6 +476,54 @@ describe("POST /upload-media/file", () => {
     ).finally(() => log.mockRestore());
   });
 
+  it("runs one upload at a time, reads no body that waits, and lets other routes answer", () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let running = 0;
+    let most = 0;
+    const fake = fakeStorage({
+      onUpload: async () => {
+        most = Math.max(most, (running += 1));
+        if (fake.stored.length === 0) await held;
+        running -= 1;
+      },
+    });
+    return withUploads(async ({ post, app }) => {
+      const first = post(JPEG);
+      await expect.poll(() => running).toBe(1);
+      const second = post(PNG);
+      let pulled = 0;
+      const body = new ReadableStream(
+        { pull: (controller) => ((pulled += 1), controller.close()) },
+        { highWaterMark: 0 },
+      );
+      const headers = { "Content-Type": "multipart/form-data; boundary=x" };
+      const init = { method: "POST", body, duplex: "half", headers } as RequestInit;
+      const third = app.request("/upload-media/file", init);
+      expect((await app.request("/api/health")).status).toBe(200);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect([pulled, fake.stored.length, most]).toEqual([0, 0, 1]);
+      release();
+      expect([(await first).status, (await second).status, (await third).status]).toEqual([
+        201, 201, 400,
+      ]);
+      expect([pulled, most]).toEqual([1, 1]);
+    }, fake);
+  });
+
+  it("runs the next upload after one that fails", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = fakeStorage();
+    return withUploads(
+      async ({ post }) => {
+        const answers = await Promise.all([post(JPEG), post(PNG)]);
+        expect(answers.map(({ status }) => status)).toEqual([500, 201]);
+      },
+      fake,
+      atTransaction(1, () => Promise.reject(lost)),
+    ).finally(() => log.mockRestore());
+  });
+
   it("answers 503 when storage is not configured, and reads no body", async () => {
     const app = createApp({ db: local.db, guardAdmin: (_, next) => next() });
     let pulled = 0;

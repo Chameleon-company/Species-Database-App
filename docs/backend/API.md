@@ -315,6 +315,8 @@ The log says so when the server starts.
 
 - A request over 50 MB plus 64 KB is refused before the whole body is in memory, with `413`.
   A smaller request is held in memory until it is stored.
+- One upload runs at a time, and the next one waits.
+  A request that waits is not read.
 - A file over 10 MB for an image, or 50 MB for a video, is `413`.
 - The type comes from the content, never from the name, and must match `media_type`.
 - An image of more than 40 million pixels is `413`.
@@ -374,7 +376,7 @@ BMP, TIFF, ICO, JPEG 2000, PSD and AVIF images are `415` on both.
   Flask answers `500` with the database message.
 - A new scientific name in `PUT /api/species/<species_id>` also goes to the media rows of the species.
   Flask keeps the old name there, and the admin then cannot edit those rows.
-- A species name that another species has, without case, is `409` on `POST` and `PUT`.
+- A species name that another species has, without case, is `409` on `POST`, and on `PUT` when the name changes.
   Flask compares with case on `POST`, and stores the name twice on `PUT`.
 - A mandatory field with only spaces is `400` on `POST`.
   Flask stores it.
