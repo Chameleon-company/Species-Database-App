@@ -3,8 +3,13 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { allowOrigins } from "./cors.ts";
 import type { Db } from "./db.ts";
 import { media, species_en } from "./db/schema.ts";
+import { failure, readObject, send } from "./json.ts";
+import { deleteMedia, updateMedia } from "./media.ts";
 import { requireAdmin } from "./require-admin.ts";
+import { createSpecies, deleteSpecies, updateSpecies } from "./species.ts";
+import type { Storage } from "./storage.ts";
 import { parseVersion, readBundle, readChanges, readIncremental } from "./sync.ts";
+import { uploadFile } from "./upload.ts";
 
 const HEALTH_TIMEOUT_MS = 3000;
 
@@ -16,21 +21,40 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
-const ALLOW = { Allow: "OPTIONS, HEAD, GET" };
+const ROUTE_METHODS = ["GET", "POST", "PUT", "DELETE"];
 
-const methodNotAllowed = (c: Context) => c.json({ error: "method not allowed" }, 405, ALLOW);
+/** The value of `Allow` for each path of `app`. */
+function allowedMethods(app: Hono) {
+  const paths = new Map<string, string[]>();
+  for (const { method, path } of app.routes) {
+    if (!ROUTE_METHODS.includes(method)) continue;
+    const methods = paths.get(path) ?? ["OPTIONS"];
+    if (method === "GET" && !methods.includes("HEAD")) methods.push("HEAD");
+    if (!methods.includes(method)) methods.push(method);
+    paths.set(path, methods);
+  }
+  return new Map([...paths].map(([path, methods]) => [path, methods.join(", ")]));
+}
+
+const SPECIES = "/api/species/:id{[0-9]+}";
+const MEDIA = "/upload-media/:id{[0-9]+}";
+
+const idOf = (c: Context) => Number(c.req.param("id"));
 
 /**
  * The API as a runtime-neutral Hono app. Adapters such as server.ts serve it.
- * `guardAdmin` runs before each admin route. Only tests replace it.
+ * `guardAdmin` runs before each admin route. Only tests replace it. Without `storage`, a file
+ * upload answers 503.
  */
 export function createApp({
   db,
   corsOrigins = [],
+  storage = null,
   guardAdmin = requireAdmin,
 }: {
   db: Db;
   corsOrigins?: string[];
+  storage?: Storage | null;
   guardAdmin?: MiddlewareHandler;
 }) {
   const app = new Hono();
@@ -75,9 +99,40 @@ export function createApp({
     c.json(await db.select().from(media).orderBy(desc(media.media_id))),
   );
 
-  for (const path of new Set(app.routes.filter((r) => r.method === "GET").map((r) => r.path))) {
-    app.options(path, (c) => c.html("", 200, ALLOW));
-    app.all(path, methodNotAllowed);
+  app.post("/species", guardAdmin, async (c) => {
+    const body = await readObject(c);
+    return send(c, body ? await createSpecies(db, body) : failure(400, "missing Json body"));
+  });
+
+  app.put(SPECIES, guardAdmin, async (c) => {
+    const body = await readObject(c);
+    return send(
+      c,
+      body ? await updateSpecies(db, idOf(c), body) : failure(400, "missing Json body"),
+    );
+  });
+
+  app.delete(SPECIES, guardAdmin, async (c) => send(c, await deleteSpecies(db, idOf(c))));
+
+  app.post("/upload-media/file", guardAdmin, async (c) =>
+    send(
+      c,
+      storage
+        ? await uploadFile(db, storage, c.req.raw)
+        : failure(503, "file upload is not configured"),
+    ),
+  );
+
+  app.put(MEDIA, guardAdmin, async (c) => {
+    const body = await readObject(c);
+    return send(c, body ? await updateMedia(db, idOf(c), body) : failure(400, "missing JSON body"));
+  });
+
+  app.delete(MEDIA, guardAdmin, async (c) => send(c, await deleteMedia(db, idOf(c))));
+
+  for (const [path, allow] of allowedMethods(app)) {
+    app.options(path, (c) => c.html("", 200, { Allow: allow }));
+    app.all(path, (c) => c.json({ error: "method not allowed" }, 405, { Allow: allow }));
   }
 
   return app;

@@ -1,11 +1,9 @@
 import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
-import type { Db } from "./db.ts";
+import type { Db, Tx } from "./db.ts";
 import { changelog, media, species_en, species_tet } from "./db/schema.ts";
 
 const CHANGELOG_PAGE = 1000;
 const INCREMENTAL_SYNC_LIMIT = 20;
-
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /** Runs `read` in one read-only transaction, so every query in it sees one database snapshot. */
 const snapshot = <T>(db: Db, read: (tx: Tx) => Promise<T>) =>
