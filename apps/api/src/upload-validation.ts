@@ -269,7 +269,7 @@ const isOtherImage = (data: Uint8Array) =>
   OTHER_IMAGES.some((prefix) => text(data, 0, prefix.length) === prefix) ||
   (text(data, 4, 8) === "ftyp" && ["avif", "avis"].includes(text(data, 8, 12)));
 
-/** The type of an image, from its headers alone. It decodes no pixels. See ./UPLOADS.md. */
+/** The type of an image, from its headers alone. It decodes no pixels. */
 function imageType(data: Uint8Array): FileType | Refusal {
   const format = imageFormat(data);
   if (!format) return isOtherImage(data) ? "unsupported_type" : "invalid_image";

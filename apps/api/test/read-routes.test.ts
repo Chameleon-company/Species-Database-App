@@ -344,7 +344,7 @@ describe("a path that no route has", () => {
     "/nope",
     "/api/bundle/",
     "/api/Bundle",
-    "/api/species/1",
+    "/api/species/abc",
     "//api/bundle",
     "/api//bundle",
   ])("%s gets 404", async (path) => {

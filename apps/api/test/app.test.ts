@@ -126,6 +126,34 @@ describe("server.ts with CORS_ORIGINS", () => {
   }, 20_000);
 });
 
+describe("server.ts without the Storage variables", () => {
+  it("serves /health and the read routes, and the upload answers through the guard", async () => {
+    const port = await freePort();
+    const server = spawn(process.execPath, ["src/server.ts"], {
+      cwd: new URL("..", import.meta.url),
+      env: {
+        ...pick(process.env, ["PATH", "Path", "SystemRoot", "HOME", "TMPDIR", "TEMP", "TMP"]),
+        DATABASE_URL: LOCAL_DATABASE_URL,
+        PORT: String(port),
+      },
+    });
+    let output = "";
+    server.stdout.on("data", (chunk) => (output += String(chunk)));
+    server.stderr.on("data", (chunk) => (output += String(chunk)));
+    try {
+      await expect.poll(() => output, { timeout: 10_000 }).toContain("API on");
+      const base = `http://127.0.0.1:${port}`;
+      for (const path of ["/health", "/api/bundle"]) {
+        expect([path, (await fetch(base + path)).status]).toEqual([path, 200]);
+      }
+      const upload = await fetch(`${base}/upload-media/file`, { method: "POST", body: "x" });
+      expect(upload.status).toBe(401);
+    } finally {
+      server.kill();
+    }
+  }, 20_000);
+});
+
 describe("tlsFor", () => {
   const tls = (url: string) => tlsFor(new URL(url));
 
