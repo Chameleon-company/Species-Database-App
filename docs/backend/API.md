@@ -3,7 +3,8 @@
 Flask API for the Rai Matak Species Guide. Base URL in local development is `http://localhost:5000`.
 
 The new Hono API in `apps/api` runs at `http://127.0.0.1:3000` in local development.
-It serves `/api/health`, `/health` and the routes in [Read routes on the Hono API](#read-routes-on-the-hono-api) and [Write routes on the Hono API](#write-routes-on-the-hono-api).
+It serves `/api/health` and `/health`.
+It also serves the [read routes](#read-routes-on-the-hono-api) and the [write routes](#write-routes-on-the-hono-api).
 Every other route is on Flask only.
 
 This document describes the API as it stands on the `backend` branch, which is `master` plus the six features listed under [Recent additions](#recent-additions).
@@ -288,8 +289,9 @@ The other write routes of Flask are not on the Hono API.
 Each route goes through `requireAdmin` before it reads a body.
 A write uses one transaction that first locks `changelog` in `EXCLUSIVE` mode, the mode of the trigger in migration 004.
 A trigger never waits for a row lock of another write from this API.
-A write that Flask or the dashboard runs takes the row lock first, so one side can still end with a deadlock error.
-That answer is `500`, and nothing is stored.
+A write that Flask or the dashboard runs takes the row lock first.
+One side of such a pair can end with a deadlock error.
+The Hono API then answers `500` and stores nothing.
 The API writes no changelog rows.
 Without migration 004, a phone does not see the change.
 

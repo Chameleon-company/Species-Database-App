@@ -81,7 +81,7 @@ async function discard(storage: Storage, { bucket, path }: Upload) {
   try {
     await storage.remove(bucket, path);
   } catch (error) {
-    console.error(`the file ${bucket}/${path} stays in storage:`, error);
+    console.error(`could not remove ${bucket}/${path} from storage:`, error);
   }
 }
 
