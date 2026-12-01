@@ -97,7 +97,7 @@ function wholeTables(segment: Uint8Array): boolean {
   return at === segment.length;
 }
 
-/** The size in the frame header, or `null` unless the segments up to the first scan are whole. */
+/** The size in the frame header, or `null` unless the segments before a first scan are whole. Pillow needs no scan. */
 function jpegSize(data: Uint8Array): Size | null {
   const view = viewOf(data);
   let size: Size | null = null;

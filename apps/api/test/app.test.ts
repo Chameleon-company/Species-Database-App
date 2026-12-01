@@ -147,6 +147,7 @@ describe("server.ts without the Storage variables", () => {
         expect([path, (await fetch(base + path)).status]).toEqual([path, 200]);
       }
       const upload = await fetch(`${base}/upload-media/file`, { method: "POST", body: "x" });
+      expect(output).toContain("File upload is off");
       expect(upload.status).toBe(401);
     } finally {
       server.kill();

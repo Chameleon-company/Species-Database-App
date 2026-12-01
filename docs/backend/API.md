@@ -53,7 +53,7 @@ The **Auth** column below means:
 | GET | `/api/species/<species_id>` | Admin | Single species record |
 | POST | `/species` | Admin | Create a species |
 | PUT | `/api/species/<species_id>` | Admin | Update a species |
-| DELETE | `/api/species/<species_id>` | Admin | Delete a species. Deletes the Tetum row, then the English row. Media rows follow by cascade |
+| DELETE | `/api/species/<species_id>` | Admin | Delete a species. Deletes the Tetum row, then the English row. Media rows follow only when the database has the foreign key of `TableSchema.sql` |
 | PUT | `/api/species/<species_id>/english` | Admin | Update the English record only |
 | PUT | `/api/species/<species_id>/tetum` | Admin | Update the Tetum record only |
 | POST | `/upload-species` | Admin | Bulk upload species from a spreadsheet. Each row goes into `species_en`, then into `species_tet` with the same `species_id`. Stops at the first failing row, keeps the rows before it, and returns HTTP 500 with `error`, `rows_inserted` and `english_only` (English rows that could not be removed) |
@@ -287,13 +287,17 @@ Flask serves them too, and the admin calls Flask.
 The other write routes of Flask are not on the Hono API.
 
 Each route goes through `requireAdmin` before it reads a body.
-A write uses one transaction that first locks `changelog` in `EXCLUSIVE` mode, the mode of the trigger in migration 004.
+A write uses one transaction that first locks `changelog` in `EXCLUSIVE` mode, the mode of the changelog trigger of SDA-A12 (PR 280, migration 004).
+Writes run one at a time, also a write that changes nothing.
+A write that waits more than 10 seconds for the lock is `500` and stores nothing.
 A trigger never waits for a row lock of another write from this API.
 A write that Flask or the dashboard runs takes the row lock first.
 One side of such a pair can end with a deadlock error.
 The Hono API then answers `500` and stores nothing.
 The API writes no changelog rows.
-Without migration 004, a phone does not see the change.
+That migration is not on `master` yet.
+Without it, a phone does not see a change that this API makes.
+Send no traffic to these routes before the database has it.
 
 ### Storage for uploads
 
@@ -301,16 +305,21 @@ The upload sends the file to Supabase Storage at `SUPABASE_URL` with `SUPABASE_K
 `SUPABASE_PUBLIC_URL` builds the stored links and defaults to `SUPABASE_URL`.
 The key goes to that host only, and a redirect is an error.
 An upload ends after 60 seconds and a removal after 10.
-Without a valid `SUPABASE_URL` and `SUPABASE_KEY`, the server starts and only the upload answers, with `503`.
+The server starts without these variables, and then the upload answers `503`.
+A value that is not valid, also of `SUPABASE_PUBLIC_URL`, does the same.
+The log says so when the server starts.
 
 ### How a file is checked
 
 - A request over 50 MB plus 64 KB is refused before the whole body is in memory, with `413`.
+  A smaller request is held in memory until it is stored.
 - A file over 10 MB for an image, or 50 MB for a video, is `413`.
 - The type comes from the content, never from the name, and must match `media_type`.
 - An image of more than 40 million pixels is `413`.
 - PNG needs every chunk up to IEND whole, with its checksum.
-- JPEG needs a frame header in its segments, GIF needs a first frame, and WEBP needs every chunk and frame whole.
+- JPEG needs a frame header in its segments.
+- GIF needs a first frame.
+- WEBP needs every chunk and frame whole.
 - No pixel is decoded.
 - The stored name is random, in the folder of the species name.
 - When the row cannot be written, the stored file is removed.
@@ -320,12 +329,12 @@ A file that differs from the Flask check:
 
 | File | Flask | Hono API |
 |---|---|---|
-| PPM, TGA, PCX, DDS, ICNS image | `415` | `400` |
+| Another format that Pillow reads, such as PPM, TGA, PCX, DDS or ICNS | `415` | `400` |
 | A damaged JPEG whose broken part is not in a segment the check reads | `400` | accepted |
 | A damaged animated WEBP with a wrong frame header | accepted | `400` |
 | A damaged WEBP whose flags or sizes are wrong | `400` | accepted |
 
-BMP, TIFF, ICO, JPEG 2000 and AVIF images are `415` on both.
+BMP, TIFF, ICO, JPEG 2000, PSD and AVIF images are `415` on both.
 A fuzz set of 19,694 files gives the same answer on both for 19,674 of them.
 
 ### Differences from Flask
@@ -345,7 +354,8 @@ A fuzz set of 19,694 files gives the same answer on both for 19,674 of them.
   Flask answers `200` for both.
 - `DELETE /api/species/<species_id>` removes the media rows, the Tetum row and the English row in one transaction.
   Flask removes the two species rows, and the database must remove the media rows by a cascade.
-  Production has no such foreign key.
+  `TableSchema.sql` has that foreign key.
+  Production did not have it on 2026-11-30, from a read of `pg_constraint`.
   Stored files stay on both.
 - `PUT /upload-media/<media_id>` on an id that does not exist is always `404`.
   Flask answers `200` when the body has no link.
@@ -358,12 +368,18 @@ A fuzz set of 19,694 files gives the same answer on both for 19,674 of them.
 - The folder of a stored file has no empty part when the species name has no safe characters.
   Flask puts an empty folder in `path` and stores the file in `Photos/`.
 - A Unicode surrogate without its pair is `400` in a text field.
-- A text that is too long, an id outside the `integer` range and a NUL byte are `500` on both.
-  Flask puts the database message in the answer, and the Hono API does not.
+- A species text that is too long and a NUL character are `400`, and an id outside the `integer` range is `404`.
+  Flask answers `500` with the database message.
+- A new scientific name in `PUT /api/species/<species_id>` also goes to the media rows of the species.
+  Flask keeps the old name there, and the admin then cannot edit those rows.
+- `PUT /api/species/<species_id>` with the name of another species is `409`.
+  Flask stores the name twice.
+- `PUT /upload-media/<media_id>` stores the name that the species has.
+  Flask stores the text of the request, which can differ in case.
 - A multipart body that ends before its Content-Length is not stored.
   Flask stores it when the form was whole.
-- The image or video part of a form that is too large is `413` with `the file is too large` for a chunked body.
-  Flask reads it and answers `the image is larger than 10 MB`.
+- A chunked body over the request limit is `413` with `the file is too large`.
+  Flask reads it and answers with the limit of the media type.
 
 ## Recent additions
 

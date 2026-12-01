@@ -1,7 +1,7 @@
-import { eq, getTableColumns } from "drizzle-orm";
+import { and, eq, getTableColumns, ne } from "drizzle-orm";
 import { writeTransaction, type Db, type Tx } from "./db.ts";
 import { media, species_en, species_tet } from "./db/schema.ts";
-import { failure, isText, type Reply } from "./json.ts";
+import { failure, fits, isText, type Reply } from "./json.ts";
 
 type SpeciesRow = Omit<typeof species_en.$inferInsert, "species_id">;
 type Field = keyof SpeciesRow;
@@ -28,8 +28,16 @@ const fieldsOf = (body: Body, suffix: string): Partial<SpeciesRow> =>
     ]),
   );
 
+/** The length limit of each column that has one. */
+const LENGTHS: Partial<Record<Field, number>> = Object.fromEntries(
+  FIELDS.flatMap((name) => {
+    const column = COLUMNS[name];
+    return "length" in column && typeof column.length === "number" ? [[name, column.length]] : [];
+  }),
+);
+
 const isValid = (name: Field, value: unknown) =>
-  isText(value) || (value === null && !COLUMNS[name].notNull);
+  isText(value) ? fits(value, LENGTHS[name]) : value === null && !COLUMNS[name].notNull;
 
 /**
  * The body keys of one language whose value the column cannot hold. A `complete` body also needs
@@ -49,20 +57,30 @@ const insertable = (body: Body, suffix: string) => ({
   ...fieldsOf(body, suffix),
 });
 
+/** True when a species other than `except` has the scientific name. */
+const isTaken = async (tx: Tx, name: string, except?: number) =>
+  (
+    await tx
+      .select({ species_id: species_en.species_id })
+      .from(species_en)
+      .where(
+        and(
+          eq(species_en.scientific_name, name),
+          except === undefined ? undefined : ne(species_en.species_id, except),
+        ),
+      )
+      .limit(1)
+  ).length > 0;
+
+const taken = (name: string) => failure(409, `Error the scientific name'${name}' is already there`);
+
 export async function createSpecies(db: Db, body: Body): Promise<Reply> {
   const invalid = [ENGLISH, TETUM].flatMap((suffix) => invalidKeys(body, suffix, true));
   if (invalid.length) return refuseKeys(invalid);
   const english = insertable(body, ENGLISH) as SpeciesRow;
   const tetum = insertable(body, TETUM) as SpeciesRow;
   return writeTransaction(db, async (tx) => {
-    const taken = await tx
-      .select({ species_id: species_en.species_id })
-      .from(species_en)
-      .where(eq(species_en.scientific_name, english.scientific_name))
-      .limit(1);
-    if (taken.length) {
-      return failure(409, `Error the scientific name'${english.scientific_name}' is already there`);
-    }
+    if (await isTaken(tx, english.scientific_name)) return taken(english.scientific_name);
     const [row] = await tx
       .insert(species_en)
       .values(english)
@@ -93,6 +111,14 @@ export async function updateSpecies(db: Db, species_id: number, body: Body): Pro
   return writeTransaction(db, async (tx) => {
     if (!(await has(tx, species_en, species_id))) return failure(404, "species not found");
     if (!(await has(tx, species_tet, species_id))) return failure(404, "tetum species not found");
+    const { scientific_name } = english;
+    if (scientific_name !== undefined) {
+      if (await isTaken(tx, scientific_name, species_id)) return taken(scientific_name);
+      await tx
+        .update(media)
+        .set({ species_name: scientific_name })
+        .where(and(eq(media.species_id, species_id), ne(media.species_name, scientific_name)));
+    }
     await tx.update(species_en).set(english).where(eq(species_en.species_id, species_id));
     await tx.update(species_tet).set(tetum).where(eq(species_tet.species_id, species_id));
     return { status: 200, body: { status: "updated", species_id } };

@@ -42,7 +42,11 @@ const storage = createStorage({
   key: process.env.SUPABASE_KEY,
   publicUrl: process.env.SUPABASE_PUBLIC_URL,
 });
-if (!storage) console.warn("File upload is off. Set SUPABASE_URL and SUPABASE_KEY to turn it on.");
+if (!storage) {
+  console.warn(
+    "File upload is off. SUPABASE_URL or SUPABASE_KEY is missing or not valid, or SUPABASE_PUBLIC_URL is not valid.",
+  );
+}
 const app = createApp({ db, storage, corsOrigins: parseOrigins(process.env.CORS_ORIGINS) });
 const hostname = process.env.HOST || "127.0.0.1";
 

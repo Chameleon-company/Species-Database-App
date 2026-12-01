@@ -193,6 +193,8 @@ describe("POST /species", () => {
     ["a number", { habitat: 5 }, "habitat"],
     ["a list", { pest_tetum: ["x"] }, "pest_tetum"],
     ["a lone surrogate", { habitat: "\ud800" }, "habitat"],
+    ["a NUL character", { pest: "a\0b" }, "pest"],
+    ["a text one character too long", { common_name_tetum: "é".repeat(101) }, "common_name_tetum"],
   ])("answers 400 for %s, and writes nothing", (_, changes, field) =>
     rolledBack(async (call, tx) => {
       const before = await tx.$count(species_en);
@@ -227,28 +229,51 @@ describe("POST /species", () => {
 });
 
 describe("a write that fails in the second language", () => {
-  const failures: [string, string, Record<string, unknown>][] = [
-    ["POST /species", "/species", speciesBody({ habitat_tetum: "x".repeat(501) })],
-    ["PUT /api/species/:id", "", { habitat: "new", habitat_tetum: "x".repeat(501) }],
-  ];
-  it.each(failures)("%s leaves neither row, and the answer has no database text", (_, path, body) =>
-    rolledBack(async (call, tx) => {
-      const log = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        const id = await addSpecies(tx, "Kept");
-        const before = [await tx.$count(species_en), await tx.$count(species_tet)];
-        const target = path || `/api/species/${id}`;
-        const { status, body: answer } = await call(path ? "POST" : "PUT", target, body);
-        expect(status).toBe(500);
-        expect(answer).toEqual({ error: "internal server error", type: "APIError" });
-        expect([await tx.$count(species_en), await tx.$count(species_tet)]).toEqual(before);
-        expect((await inEnglish(tx, id))[0]?.habitat).toBeNull();
-        expect(log.mock.calls[0]?.[1]).toBeInstanceOf(Error);
-      } finally {
-        log.mockRestore();
-      }
-    }),
-  );
+  /** `db` where every write to species_tet fails. */
+  const withoutTetum = (db: Db): Db =>
+    new Proxy(db, {
+      get: (target, key) => {
+        if (key === "transaction") {
+          return (work: (inner: Db) => Promise<unknown>) =>
+            target.transaction((inner) => work(withoutTetum(inner as unknown as Db)));
+        }
+        if (key === "insert" || key === "update") {
+          return (table: typeof species_tet) => {
+            if (table === species_tet) throw new Error("secret database text");
+            return target[key](table);
+          };
+        }
+        return Reflect.get(target, key) as unknown;
+      },
+    });
+
+  it.each([
+    ["POST /species", "POST", () => "/species", speciesBody({ scientific_name: "Half" })],
+    [
+      "PUT /api/species/:id",
+      "PUT",
+      (id: number) => `/api/species/${id}`,
+      { habitat: "half", habitat_tetum: "x" },
+    ],
+  ])("%s leaves neither row, and the answer has no database text", (_, method, path, body) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    return rolledBack(async (_call, tx) => {
+      const id = await addSpecies(tx, "Whole");
+      const before = await tx.$count(species_en);
+      const app = createApp({ db: withoutTetum(tx), guardAdmin: (_c, next) => next() });
+      const res = await app.request(path(id), {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect([res.status, await res.json()]).toEqual([
+        500,
+        { error: "internal server error", type: "APIError" },
+      ]);
+      expect(await tx.$count(species_en)).toBe(before);
+      expect((await inEnglish(tx, id))[0]?.habitat).toBeNull();
+    }).finally(() => log.mockRestore());
+  });
 });
 
 describe("PUT /api/species/:id", () => {
@@ -303,11 +328,53 @@ describe("PUT /api/species/:id", () => {
       expect((await call("PUT", "/api/species/987654321", body)).status).toBe(404);
     }));
 
-  it.each(["abc", "1x", "-1"])("answers 404 for the id %s", (id) =>
-    rolledBack(async (call) => {
-      expect((await call("PUT", `/api/species/${id}`, speciesBody())).status).toBe(404);
-    }),
+  it.each(["abc", "1x", "-1", "2147483648", "99999999999999999999"])(
+    "answers 404 for the id %s",
+    (id) =>
+      rolledBack(async (call) => {
+        for (const [method, path, body] of [
+          ["PUT", `/api/species/${id}`, speciesBody()],
+          ["DELETE", `/api/species/${id}`],
+          ["PUT", `/upload-media/${id}`, { alt_text: "x" }],
+          ["DELETE", `/upload-media/${id}`],
+        ] as const) {
+          expect([path, (await call(method, path, body)).status]).toEqual([path, 404]);
+        }
+      }),
   );
+
+  it("holds a text at the column limit, counted in characters", () =>
+    rolledBack(async (call, tx) => {
+      const id = await addSpecies(tx, "Long");
+      const body = { common_name: "😀".repeat(100), habitat_tetum: "x" };
+      expect((await call("PUT", `/api/species/${id}`, body)).status).toBe(200);
+      expect((await inEnglish(tx, id))[0]?.common_name).toBe(body.common_name);
+    }));
+
+  it("a new scientific name also goes to the media rows of the species, and to no other", () =>
+    rolledBack(async (call, tx) => {
+      const id = await addSpecies(tx, "Old name");
+      const photo = await addMedia(tx, id, "Old name");
+      const other = await addMedia(tx, await addSpecies(tx, "Other"), "Other");
+      const body = { scientific_name: "New name", habitat_tetum: "x" };
+      expect((await call("PUT", `/api/species/${id}`, body)).status).toBe(200);
+      expect((await inMedia(tx, photo))?.species_name).toBe("New name");
+      expect((await inMedia(tx, other))?.species_name).toBe("Other");
+    }));
+
+  it("answers 409 for the name of another species, and writes nothing", () =>
+    rolledBack(async (call, tx) => {
+      await addSpecies(tx, "Taken");
+      const id = await addSpecies(tx, "Mine");
+      const body = { scientific_name: "Taken", habitat: "h", habitat_tetum: "x" };
+      expect((await call("PUT", `/api/species/${id}`, body)).status).toBe(409);
+      expect((await inEnglish(tx, id))[0]).toMatchObject({
+        scientific_name: "Mine",
+        habitat: null,
+      });
+      const same = { ...body, scientific_name: "Mine" };
+      expect((await call("PUT", `/api/species/${id}`, same)).status).toBe(200);
+    }));
 });
 
 describe("DELETE /api/species/:id", () => {
@@ -372,19 +439,21 @@ describe("PUT /upload-media/:id", () => {
       }),
   );
 
-  it("species_name matches without case, and is stored as it was sent", () =>
+  it("species_name matches without case, and moves the row to that species and its name", () =>
     rolledBack(async (call, tx) => {
-      const id = await addMedia(tx, await addSpecies(tx, "Tectona Case"), "x");
+      const species_id = await addSpecies(tx, "Tectona Case");
+      const id = await addMedia(tx, await addSpecies(tx, "Before"), "Before");
       expect(
         (await call("PUT", `/upload-media/${id}`, { species_name: "tectona CASE" })).status,
       ).toBe(200);
-      expect(await inMedia(tx, id)).toMatchObject({ species_name: "tectona CASE" });
+      expect(await inMedia(tx, id)).toMatchObject({ species_id, species_name: "Tectona Case" });
     }));
 
   it.each([
     ["media_type", "pdf"],
     ["media_type", null],
     ["alt_text", 5],
+    ["alt_text", "a\0b"],
     ["download_link", 5],
     ["download_link", null],
     ["species_name", 5],

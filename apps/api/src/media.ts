@@ -48,7 +48,10 @@ export async function updateMedia(
       .update(media)
       .set({
         ...values,
-        ...(species && { species_id: species.species_id }),
+        ...(species && {
+          species_id: species.species_id,
+          species_name: species.scientific_name,
+        }),
         ...(download_link !== undefined && {
           storage_version: sql`${media.storage_version} + case when ${media.download_link} = ${download_link} then 0 else 1 end`,
         }),

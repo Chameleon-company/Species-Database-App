@@ -298,7 +298,7 @@ pnpm run dev:api
 The Hono API reads `DATABASE_URL` from the root `.env`, and prints the database host when it starts.
 It queries Postgres with Drizzle over postgres.js.
 It reads `CORS_ORIGINS` from the same file for the origins that browsers may call it from.
-The Hono API serves the read and write routes in [docs/backend/API.md](docs/backend/API.md#read-routes-on-the-hono-api).
+The Hono API serves the [read routes](docs/backend/API.md#read-routes-on-the-hono-api) and the [write routes](docs/backend/API.md#write-routes-on-the-hono-api) in `docs/backend/API.md`.
 For file uploads it reads `SUPABASE_URL`, `SUPABASE_KEY` and `SUPABASE_PUBLIC_URL`.
 It starts without them, and then only the upload answers with an error.
 `pnpm gen:types` writes its schema to `apps/api/src/db/schema.ts`.

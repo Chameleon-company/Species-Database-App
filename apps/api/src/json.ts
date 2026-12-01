@@ -26,6 +26,10 @@ export async function readObject(c: Context): Promise<Record<string, unknown> | 
   }
 }
 
-/** True for a string that PostgreSQL text can hold without a replacement character. */
+/** True for a string that PostgreSQL text can hold without a change. */
 export const isText = (value: unknown): value is string =>
-  typeof value === "string" && !/\p{Surrogate}/u.test(value);
+  typeof value === "string" && !/[\p{Surrogate}\0]/u.test(value);
+
+/** True for a string of at most `length` characters, as PostgreSQL counts them. */
+export const fits = (value: string, length: number | undefined) =>
+  length === undefined || Array.from(value).length <= length;

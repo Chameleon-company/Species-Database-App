@@ -39,7 +39,14 @@ function allowedMethods(app: Hono) {
 const SPECIES = "/api/species/:id{[0-9]+}";
 const MEDIA = "/upload-media/:id{[0-9]+}";
 
-const idOf = (c: Context) => Number(c.req.param("id"));
+const MAX_INTEGER = 2 ** 31 - 1;
+const NO_ROW = 0;
+
+/** The id in the path. An id that no `integer` column can hold becomes one that no row has. */
+const idOf = (c: Context) => {
+  const id = Number(c.req.param("id"));
+  return id > MAX_INTEGER ? NO_ROW : id;
+};
 
 /**
  * The API as a runtime-neutral Hono app. Adapters such as server.ts serve it.

@@ -124,6 +124,16 @@ const hasNoRow = async (db: Db, upload: Upload) =>
     )
   ).length === 0;
 
+/** `hasNoRow`, and `false` when the database does not answer. The file can have a row then, so it stays. */
+async function isOrphan(db: Db, upload: Upload) {
+  try {
+    return await hasNoRow(db, upload);
+  } catch (error) {
+    console.error(`could not check if ${upload.bucket}/${upload.path} has a row:`, error);
+    return false;
+  }
+}
+
 /** Checks the uploaded file, stores it, and registers it as media of the named species. */
 export async function uploadFile(db: Db, storage: Storage, request: Request): Promise<Reply> {
   const form = await readForm(request);
@@ -135,6 +145,7 @@ export async function uploadFile(db: Db, storage: Storage, request: Request): Pr
   const altText = textOf(form, "alt_text").trim();
   const isFile = file instanceof File && file.name !== "";
   if (!isFile || !isText(speciesName) || !speciesName || !isMediaType(mediaType)) return REQUIRED;
+  if (!isText(altText)) return failure(400, "alt_text is not valid");
   if (!file.size) return failure(400, "the file is empty");
   const limit = MAX_FILE_BYTES[mediaType];
   if (file.size > limit) return failure(413, `the ${mediaType} is larger than ${limit / MB} MB`);
@@ -166,7 +177,7 @@ export async function uploadFile(db: Db, storage: Storage, request: Request): Pr
   try {
     media_id = await insertMedia(db, species.species_id, upload, () => (inserted = true));
   } catch (error) {
-    if (!inserted || (await hasNoRow(db, upload))) await discard(storage, upload);
+    if (!inserted || (await isOrphan(db, upload))) await discard(storage, upload);
     throw error;
   }
   if (media_id === null) {

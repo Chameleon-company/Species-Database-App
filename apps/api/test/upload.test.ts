@@ -248,6 +248,42 @@ describe("POST /upload-media/file", () => {
   );
 
   it.each([
+    [
+      "JPEG",
+      JPEG,
+      (view: DataView, at: number) => (view.setUint16(at + 5, 8001), view.setUint16(at + 7, 5000)),
+      [0xff, 0xc0],
+    ],
+    [
+      "GIF",
+      GIF,
+      (view: DataView) => (view.setUint16(6, 8001, true), view.setUint16(8, 5000, true)),
+      [],
+    ],
+    ["WEBP", WEBP, (view: DataView) => view.setUint32(21, 8000 | (4999 << 14), true), []],
+  ])("answers 413 for a small %s of 8001 x 5000 pixels", (_, file, grow, marker) =>
+    withUploads(async ({ post, fake }) => {
+      const big = new Uint8Array(file);
+      const at = big.findIndex((byte, i) => byte === marker[0] && big[i + 1] === marker[1]);
+      grow(new DataView(big.buffer), at);
+      expect((await post(big)).status).toBe(413);
+      expect(fake.stored).toEqual([]);
+    }),
+  );
+
+  it.each([
+    ["JPEG", JPEG, 100],
+    ["GIF", GIF, 14],
+    ["WEBP", WEBP, 30],
+    ["PNG", PNG, 40],
+  ])("answers 400 for a %s that ends early", (_, file, length) =>
+    withUploads(async ({ post, fake }) => {
+      expect((await post(file.slice(0, length))).status).toBe(400);
+      expect(fake.stored).toEqual([]);
+    }),
+  );
+
+  it.each([
     ["chunked, with no length", {}],
     ["with a Content-Length that is too small", { "Content-Length": "10" }],
   ])("stops a body over the limit %s, before all of it is in memory", (_, headers) =>
@@ -305,15 +341,93 @@ describe("POST /upload-media/file", () => {
     }, fake).finally(() => log.mockRestore());
   });
 
+  /** The database, with `onTransaction` in place of the transaction that has this number. */
+  const atTransaction =
+    (number: number, onTransaction: (run: () => Promise<unknown>) => Promise<unknown>) =>
+    (tx: Db) => {
+      let count = 0;
+      return new Proxy(tx, {
+        get: (target, key) =>
+          key === "transaction"
+            ? (work: (inner: Db) => Promise<unknown>) => {
+                const run = () => target.transaction((inner) => work(inner as unknown as Db));
+                count += 1;
+                return count === number ? onTransaction(run) : run();
+              }
+            : (Reflect.get(target, key) as unknown),
+      });
+    };
+  const lost = new Error("the connection was lost: secret database text");
+
   it("removes the stored file when the row cannot be written, and hides the database text", () => {
     const fake = fakeStorage();
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    return withUploads(async ({ post, tx }) => {
-      const { status, body } = await post(JPEG, { alt: "nul\0" });
-      expect([status, body]).toEqual([500, { error: "internal server error", type: "APIError" }]);
-      expect(fake.removed).toEqual(fake.stored.map(({ bucket, path }) => `${bucket}/${path}`));
-      expect(await mediaRows(tx)).toEqual([]);
-    }, fake).finally(() => log.mockRestore());
+    return withUploads(
+      async ({ post, tx }) => {
+        const { status, body } = await post(JPEG);
+        expect([status, body]).toEqual([500, { error: "internal server error", type: "APIError" }]);
+        expect(fake.stored).toHaveLength(1);
+        expect(fake.removed).toEqual(fake.stored.map(({ bucket, path }) => `${bucket}/${path}`));
+        expect(await mediaRows(tx)).toEqual([]);
+      },
+      fake,
+      atTransaction(1, () => Promise.reject(lost)),
+    ).finally(() => log.mockRestore());
+  });
+
+  it("removes the stored file when the commit fails and no row is left", () => {
+    const fake = fakeStorage();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    return withUploads(
+      async ({ post, tx }) => {
+        expect((await post(JPEG)).status).toBe(500);
+        expect(fake.removed).toEqual(fake.stored.map(({ bucket, path }) => `${bucket}/${path}`));
+        expect(await mediaRows(tx)).toEqual([]);
+      },
+      fake,
+      (tx) => {
+        const broken = atTransaction(1, async (run) => {
+          await run();
+          await tx.delete(media);
+          throw lost;
+        });
+        return broken(tx);
+      },
+    ).finally(() => log.mockRestore());
+  });
+
+  it("keeps the file and logs its path when the commit and the check after it both fail", () => {
+    const fake = fakeStorage();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    return withUploads(
+      async ({ post }) => {
+        expect((await post(JPEG)).status).toBe(500);
+        expect(fake.removed).toEqual([]);
+        const [first] = fake.stored;
+        expect(log.mock.calls.map(([message]) => String(message)).join()).toContain(
+          `${first?.bucket}/${first?.path}`,
+        );
+      },
+      fake,
+      (tx) =>
+        atTransaction(2, () => Promise.reject(lost))(
+          atTransaction(1, async (run) => {
+            await run();
+            throw lost;
+          })(tx),
+        ),
+    ).finally(() => log.mockRestore());
+  });
+
+  it("answers 400 for a NUL character in alt_text, before it stores the file", () => {
+    const fake = fakeStorage();
+    return withUploads(async ({ post }) => {
+      expect(await post(JPEG, { alt: "nul\0" })).toEqual({
+        status: 400,
+        body: { error: "alt_text is not valid" },
+      });
+      expect(fake.stored).toEqual([]);
+    }, fake);
   });
 
   it("removes the stored file when the species is deleted during the upload", () => {
@@ -340,20 +454,10 @@ describe("POST /upload-media/file", () => {
         expect(await mediaRows(tx)).toHaveLength(1);
       },
       fake,
-      (tx) => {
-        let lost = false;
-        return new Proxy(tx, {
-          get: (target, key) =>
-            key === "transaction"
-              ? async (work: (inner: Db) => Promise<unknown>) => {
-                  const result = await target.transaction((inner) => work(inner as unknown as Db));
-                  if (lost) return result;
-                  lost = true;
-                  throw new Error("the connection was lost after the commit");
-                }
-              : (Reflect.get(target, key) as unknown),
-        });
-      },
+      atTransaction(1, async (run) => {
+        await run();
+        throw lost;
+      }),
     ).finally(() => log.mockRestore());
   });
 
@@ -427,6 +531,17 @@ describe("createStorage", () => {
     expect(new Uint8Array(upload?.body ?? Buffer.alloc(0))).toEqual(MP4);
     expect(remove?.body.toString()).toBe('{"prefixes":["videos/a/b.mp4"]}');
     server.close();
+  });
+
+  it("sends the key and the file to the URL, and nothing to the public URL", async () => {
+    const server = await serve(() => ({ status: 200 }));
+    const shown = await serve(() => ({ status: 200 }));
+    const storage = createStorage({ url: server.url, key: KEY, publicUrl: shown.url });
+    await storage?.upload("media", "a.mp4", new Blob([MP4]), "video/mp4");
+    await storage?.remove("media", "a.mp4");
+    expect([server.got.length, shown.got.length]).toEqual([2, 0]);
+    server.close();
+    shown.close();
   });
 
   it("does not follow a redirect with the key", async () => {
