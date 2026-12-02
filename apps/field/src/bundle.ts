@@ -5,7 +5,7 @@ import type { Species } from "@sda/shared/species";
  * The `/api/species/changes` answer. `forceBundle` is true unless the server says the change is
  * small enough for `/api/species/incremental`, so an unknown answer falls back to the bundle.
  */
-export type Changes = { upToDate: boolean; forceBundle: boolean };
+export type Changes = { upToDate: boolean; forceBundle: boolean; latestVersion: number };
 
 /** The `/api/species/incremental` answer. */
 export type Incremental =
@@ -62,8 +62,17 @@ export async function fetchChanges(
 ): Promise<Changes> {
   const path = "/api/species/changes";
   const url = `${apiUrl(apiBase, path)}?since_version=${encodeURIComponent(sinceVersion)}`;
-  const body = await getJson<{ up_to_date?: boolean; force_bundle?: boolean }>(url, path, fetchFn);
-  return { upToDate: body.up_to_date === true, forceBundle: body.force_bundle !== false };
+  const body = await getJson<{ 
+    up_to_date?: boolean; 
+    force_bundle?: boolean; 
+    latest_version?: number }>(url, path, fetchFn);
+  if (typeof body.latest_version !== "number")
+    throw new Error("GET /api/species/changes returned no latest_version");
+  return {
+    upToDate: body.up_to_date === true,
+    forceBundle: body.force_bundle !== false,
+    latestVersion: body.latest_version,
+  };
 }
 
 /**

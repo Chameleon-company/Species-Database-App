@@ -54,7 +54,7 @@ export async function syncOnce({
       await downloadBundle();
     } else {
       const incremental = await fetchIncremental(apiBase, meta.version, fetchFn);
-      if (incremental.forceBundle) {
+      if (incremental.forceBundle || incremental.version > changes.latestVersion) {
         await downloadBundle();
       } else {
         await applyIncremental(db, incremental, syncedAt);
