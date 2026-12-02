@@ -101,6 +101,15 @@ export async function saveBundle(db: IDBDatabase, bundle: Bundle, syncedAt: stri
   });
 }
 
+export async function clearOfflineData(db: IDBDatabase) {
+  await writeAtomically(db, ["species", "media", "photos", "meta"], (tx) => {
+    tx.objectStore("species").clear();
+    tx.objectStore("media").clear();
+    tx.objectStore("photos").clear();
+    tx.objectStore("meta").clear();
+  });
+}
+
 export type IncrementalChange = {
   version: number;
   species_en: Species[];

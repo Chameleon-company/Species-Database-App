@@ -1,6 +1,7 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import {
   type StoredSpecies,
+  clearOfflineData,
   openDb,
   readSpecies,
   readSyncMeta,
@@ -22,6 +23,29 @@ const formatTime = (iso: string) => new Date(iso).toLocaleString();
 export function App() {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [sync, setSync] = useState<SyncState | undefined>();
+  const [notice, setNotice] = useState<string | undefined>();
+  const offline = useRef<{ db: IDBDatabase; syncer: ReturnType<typeof createSyncer> } | undefined>(
+    undefined,
+  );
+
+  async function deleteData() {
+    if (!offline.current) return;
+    if (!confirm("Delete the offline data?")) return;
+    const { db, syncer } = offline.current;
+    // A running sync would write the data back after the delete.
+    if (syncer.getState().running) return;
+    // Stopped until the next launch, or the next tab switch would download everything again.
+    syncer.stop();
+    try {
+      await clearOfflineData(db);
+      setLoad({ status: "ready", species: [] });
+      setSync(undefined);
+      setNotice("Offline data deleted. It downloads again the next time you open the app online.");
+    } catch (error) {
+      console.error(error);
+      setNotice("Could not delete the offline data. Reload the app and try again.");
+    }
+  }
 
   useEffect(() => {
     let db: IDBDatabase | undefined;
@@ -36,7 +60,7 @@ export function App() {
     (async () => {
       db = await openDb();
       if (cancelled) return db.close();
-      
+
       const database = db;
       void requestPersistentStorage();
       await showStored(database);
@@ -50,6 +74,7 @@ export function App() {
         onUpdated: () => void showStored(database),
         syncedAt: meta?.syncedAt,
       });
+      offline.current = { db: database, syncer };
       stopSyncer = () => syncer.stop();
       syncer.start();
     })().catch((error: unknown) => {
@@ -74,15 +99,24 @@ export function App() {
   return (
     <main>
       <h1>Species</h1>
-      <SyncStatus sync={sync} hasData={load.species.length > 0} />
+      {notice ? (
+        <p role="status">{notice}</p>
+      ) : (
+        <SyncStatus sync={sync} hasData={load.species.length > 0} />
+      )}
       {load.species.length > 0 && (
-        <ul>
-          {load.species.map((s) => (
-            <li key={s.species_id}>
-              {s.common_name} <i>{s.scientific_name}</i>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul>
+            {load.species.map((s) => (
+              <li key={s.species_id}>
+                {s.common_name} <i>{s.scientific_name}</i>
+              </li>
+            ))}
+          </ul>
+          <button type="button" disabled={sync?.running} onClick={() => void deleteData()}>
+            Delete Offline Data
+          </button>
+        </>
       )}
     </main>
   );
