@@ -1,3 +1,11 @@
+import {
+  type Locale,
+  type MessageKey,
+  defaultLocale,
+  isLocale,
+  locales,
+  translate,
+} from "@sda/i18n/translate";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   type StoredSpecies,
@@ -12,25 +20,46 @@ import { type SyncState, createSyncer } from "./syncer.ts";
 
 type Load =
   | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "ready"; species: StoredSpecies[] };
+  | { status: "error" }
+  | { status: "ready"; species: Record<Locale, StoredSpecies[]> };
 
 const byCommonName = (a: StoredSpecies, b: StoredSpecies) =>
   a.common_name.localeCompare(b.common_name);
 
 const formatTime = (iso: string) => new Date(iso).toLocaleString();
 
+const LOCALE_KEY = "locale";
+
+// localStorage can throw, in a private window for example. The choice is then not remembered.
+const readLocale = (): Locale => {
+  try {
+    const stored = localStorage.getItem(LOCALE_KEY);
+    return isLocale(stored) ? stored : defaultLocale;
+  } catch {
+    return defaultLocale;
+  }
+};
+
+const saveLocale = (locale: Locale) => {
+  try {
+    localStorage.setItem(LOCALE_KEY, locale);
+  } catch {
+    // Nothing to do: the language still changes for this visit.
+  }
+};
+
 export function App() {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [sync, setSync] = useState<SyncState | undefined>();
-  const [notice, setNotice] = useState<string | undefined>();
+  const [notice, setNotice] = useState<MessageKey | undefined>();
+  const [locale, setLocale] = useState<Locale>(readLocale);
   const offline = useRef<{ db: IDBDatabase; syncer: ReturnType<typeof createSyncer> } | undefined>(
     undefined,
   );
 
   async function deleteData() {
     if (!offline.current) return;
-    if (!confirm("Delete the offline data?")) return;
+    if (!confirm(translate(locale, "deleteOfflineConfirm"))) return;
     const { db, syncer } = offline.current;
     // A running sync would write the data back after the delete.
     if (syncer.getState().running) return;
@@ -38,12 +67,12 @@ export function App() {
     syncer.stop();
     try {
       await clearOfflineData(db);
-      setLoad({ status: "ready", species: [] });
+      setLoad({ status: "ready", species: { en: [], tet: [] } });
       setSync(undefined);
-      setNotice("Offline data deleted. It downloads again the next time you open the app online.");
+      setNotice("offlineDataDeleted");
     } catch (error) {
       console.error(error);
-      setNotice("Could not delete the offline data. Reload the app and try again.");
+      setNotice("offlineDeleteFailed");
     }
   }
 
@@ -53,8 +82,16 @@ export function App() {
     let cancelled = false;
 
     const showStored = async (database: IDBDatabase) => {
-      const species = (await readSpecies(database, "en")).sort(byCommonName);
-      if (!cancelled) setLoad({ status: "ready", species });
+      // Both languages, so switching needs no new read.
+      const [en, tet] = await Promise.all([
+        readSpecies(database, "en"),
+        readSpecies(database, "tet"),
+      ]);
+      if (cancelled) return;
+      setLoad({
+        status: "ready",
+        species: { en: en.sort(byCommonName), tet: tet.sort(byCommonName) },
+      });
     };
 
     (async () => {
@@ -79,10 +116,8 @@ export function App() {
       syncer.start();
     })().catch((error: unknown) => {
       if (cancelled) return;
-      setLoad({
-        status: "error",
-        message: error instanceof Error ? error.message : "Unknown error",
-      });
+      console.error(error);
+      setLoad({ status: "error" });
     });
 
     return () => {
@@ -92,29 +127,46 @@ export function App() {
     };
   }, []);
 
-  if (load.status === "loading") return <p>Loading species…</p>;
-  if (load.status === "error")
-    return <p role="alert">Could not open the offline store. {load.message}</p>;
+  if (load.status === "loading") return <p>{translate(locale, "loading")}</p>;
+  if (load.status === "error") return <p role="alert">{translate(locale, "offlineOpenFailed")}</p>;
+
+  const species = load.species[locale];
 
   return (
-    <main>
-      <h1>Species</h1>
+    <main lang={locale}>
+      <nav>
+        {locales.map((option) => (
+          <button
+            key={option}
+            type="button"
+            lang={option}
+            aria-pressed={option === locale}
+            onClick={() => {
+              setLocale(option);
+              saveLocale(option);
+            }}
+          >
+            {translate(option, option === "en" ? "english" : "tetum")}
+          </button>
+        ))}
+      </nav>
+      <h1>{translate(locale, "species")}</h1>
       {notice ? (
-        <p role="status">{notice}</p>
+        <p role="status">{translate(locale, notice)}</p>
       ) : (
-        <SyncStatus sync={sync} hasData={load.species.length > 0} />
+        <SyncStatus sync={sync} hasData={species.length > 0} locale={locale} />
       )}
-      {load.species.length > 0 && (
+      {species.length > 0 && (
         <>
           <ul>
-            {load.species.map((s) => (
+            {species.map((s) => (
               <li key={s.species_id}>
                 {s.common_name} <i>{s.scientific_name}</i>
               </li>
             ))}
           </ul>
           <button type="button" disabled={sync?.running} onClick={() => void deleteData()}>
-            Delete Offline Data
+            {translate(locale, "deleteOfflineData")}
           </button>
         </>
       )}
@@ -122,14 +174,20 @@ export function App() {
   );
 }
 
-function SyncStatus({ sync, hasData }: { sync: SyncState | undefined; hasData: boolean }) {
+type SyncStatusProps = { sync: SyncState | undefined; hasData: boolean; locale: Locale };
+
+function SyncStatus({ sync, hasData, locale }: SyncStatusProps) {
+  const lastSynced =
+    sync?.syncedAt && translate(locale, "lastSynced", { time: formatTime(sync.syncedAt) });
   const parts: string[] = [];
-  if (sync?.running) parts.push(hasData ? "Syncing…" : "Downloading species…");
-  else if (sync?.syncedAt) parts.push(`Last synced ${formatTime(sync.syncedAt)}.`);
-  else parts.push("Not synced yet.");
-  if (sync?.running && sync.syncedAt) parts.push(`Last synced ${formatTime(sync.syncedAt)}.`);
-  if (!sync?.running && sync?.error) parts.push(`Sync failed (${sync.error}). Will retry.`);
-  if (!sync?.running && sync?.photosPending)
-    parts.push(`${sync.photosPending} photos not downloaded yet. Will retry.`);
+  if (sync?.running) {
+    parts.push(translate(locale, hasData ? "syncing" : "downloadingSpecies"));
+    if (lastSynced) parts.push(lastSynced);
+  } else {
+    parts.push(lastSynced || translate(locale, "notSyncedYet"));
+    if (sync?.error) parts.push(translate(locale, "syncFailed"));
+    if (sync?.photosPending)
+      parts.push(translate(locale, "photosPending", { count: sync.photosPending }));
+  }
   return <p role="status">{parts.join(" ")}</p>;
 }

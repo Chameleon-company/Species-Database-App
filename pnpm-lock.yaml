@@ -313,6 +313,9 @@ importers:
       '@litertjs/core':
         specifier: 2.6.0
         version: 2.6.0
+      '@sda/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@sda/shared':
         specifier: workspace:*
         version: link:../../packages/shared

@@ -73,6 +73,7 @@ export function createSyncer({
       if (result.updated) onUpdated?.();
     } catch (error) {
       if (stopped) return;
+      console.error(error);
       failures += 1;
       set({ running: false, error: error instanceof Error ? error.message : String(error) });
     }
