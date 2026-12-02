@@ -1,5 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
-import { type StoredSpecies, openDb, readSpecies, readSyncMeta } from "./db.ts";
+import {
+  type StoredSpecies,
+  openDb,
+  readSpecies,
+  readSyncMeta,
+  requestPersistentStorage,
+} from "./db.ts";
 import { syncOnce } from "./sync.ts";
 import { type SyncState, createSyncer } from "./syncer.ts";
 
@@ -30,11 +36,14 @@ export function App() {
     (async () => {
       db = await openDb();
       if (cancelled) return db.close();
+      
       const database = db;
-      // Show what is stored before touching the network, so the app works with no signal.
+      void requestPersistentStorage();
       await showStored(database);
+
       const meta = await readSyncMeta(database);
       if (cancelled) return;
+
       const syncer = createSyncer({
         run: () => syncOnce({ db: database, apiBase: import.meta.env.VITE_API_BASE }),
         onState: setSync,

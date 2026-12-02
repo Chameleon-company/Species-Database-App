@@ -53,6 +53,15 @@ export function openDb(factory: IDBFactory = indexedDB, name = DB_NAME): Promise
   });
 }
 
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (!navigator.storage?.persist) return false;
+    return (await navigator.storage.persisted()) || (await navigator.storage.persist());
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Runs `write` in one read-write transaction over `stores`. If `write` throws, the transaction
  * aborts, so nothing it did is kept. A put that throws (a row with no key, say) does not abort
