@@ -31,7 +31,7 @@ async function getJson<T>(url: string, path: string, fetchFn: typeof fetch) {
 
 /**
  * GETs `${apiBase}/api/bundle`. Rejects when `apiBase` is empty, with the HTTP status when the
- * response is not OK, and when the answer has no version. Missing arrays come back empty.
+ * response is not OK, and when the answer has no version or is missing a list.
  */
 export async function fetchBundle(
   apiBase: string | undefined,
@@ -43,12 +43,11 @@ export async function fetchBundle(
   if (!res.ok) throw new Error(`GET ${path} failed with ${res.status}`);
   const body = (await res.json()) as Partial<Bundle>;
   if (typeof body.version !== "number") throw new Error("GET /api/bundle returned no version");
-  return {
-    version: body.version,
-    species_en: body.species_en ?? [],
-    species_tet: body.species_tet ?? [],
-    media: body.media ?? [],
-  };
+
+  const { species_en, species_tet, media } = body;
+  if (!Array.isArray(species_en) || !Array.isArray(species_tet) || !Array.isArray(media))
+    throw new Error("GET /api/bundle is missing a list");
+  return { version: body.version, species_en, species_tet, media };
 }
 
 /**
@@ -71,7 +70,7 @@ export async function fetchChanges(
  * GETs `${apiBase}/api/species/incremental?since_version=<sinceVersion>`: the current rows of
  * the species that changed, and the ids of the ones that were deleted. It does not report media
  * changes, so ask `fetchChanges` first. Returns `forceBundle` when the server says too much
- * changed.
+ * changed. Rejects when the answer has no version or is missing a list.
  */
 export async function fetchIncremental(
   apiBase: string | undefined,
@@ -90,11 +89,18 @@ export async function fetchIncremental(
   if (body.force_bundle === true) return { forceBundle: true };
   if (typeof body.latest_version !== "number")
     throw new Error("GET /api/species/incremental returned no latest_version");
+  const { species_en, species_tet, deleted_species_ids } = body;
+  if (
+    !Array.isArray(species_en) ||
+    !Array.isArray(species_tet) ||
+    !Array.isArray(deleted_species_ids)
+  )
+    throw new Error("GET /api/species/incremental is missing a list");
   return {
     forceBundle: false,
     version: body.latest_version,
-    species_en: body.species_en ?? [],
-    species_tet: body.species_tet ?? [],
-    deletedSpeciesIds: body.deleted_species_ids ?? [],
+    species_en,
+    species_tet,
+    deletedSpeciesIds: deleted_species_ids,
   };
 }
