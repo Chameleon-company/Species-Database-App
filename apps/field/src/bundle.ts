@@ -1,11 +1,6 @@
 import type { Bundle } from "@sda/shared/bundle";
 import type { Species } from "@sda/shared/species";
 
-/** `/api/bundle`, or nothing new when the server answers 304 to a stored ETag. */
-export type BundleResult =
-  | { status: "not-modified" }
-  | { status: "ok"; bundle: Bundle; etag: string | undefined };
-
 /**
  * The `/api/species/changes` answer. `forceBundle` is true unless the server says the change is
  * small enough for `/api/species/incremental`, so an unknown answer falls back to the bundle.
@@ -35,30 +30,24 @@ async function getJson<T>(url: string, path: string, fetchFn: typeof fetch) {
 }
 
 /**
- * GETs `${apiBase}/api/bundle`. Rejects when `apiBase` is empty, and with the HTTP status when
- * the response is not OK.
+ * GETs `${apiBase}/api/bundle`. Rejects when `apiBase` is empty, with the HTTP status when the
+ * response is not OK, and when the answer has no version. Missing arrays come back empty.
  */
 export async function fetchBundle(
   apiBase: string | undefined,
-  etag?: string,
+  init?: RequestInit,
   fetchFn: typeof fetch = fetch,
-): Promise<BundleResult> {
+): Promise<Bundle> {
   const path = "/api/bundle";
-  const url = apiUrl(apiBase, path);
-  const res = await (etag ? fetchFn(url, { headers: { "If-None-Match": etag } }) : fetchFn(url));
-  if (etag && res.status === 304) return { status: "not-modified" };
+  const res = await fetchFn(apiUrl(apiBase, path), init);
   if (!res.ok) throw new Error(`GET ${path} failed with ${res.status}`);
   const body = (await res.json()) as Partial<Bundle>;
   if (typeof body.version !== "number") throw new Error("GET /api/bundle returned no version");
   return {
-    status: "ok",
-    etag: res.headers.get("ETag") ?? undefined,
-    bundle: {
-      version: body.version,
-      species_en: body.species_en ?? [],
-      species_tet: body.species_tet ?? [],
-      media: body.media ?? [],
-    },
+    version: body.version,
+    species_en: body.species_en ?? [],
+    species_tet: body.species_tet ?? [],
+    media: body.media ?? [],
   };
 }
 

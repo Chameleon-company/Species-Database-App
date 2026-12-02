@@ -8,7 +8,7 @@ import type { Species } from "@sda/shared/species";
  *   `language` ("en" or "tet").
  * - `media`: key `media_id`. The bundle's media rows.
  * - `photos`: key `media_id`. A cached file with the `storage_version` it was downloaded at.
- * - `meta`: key `key`. One row, `sync`, with the data version, the last sync time and the ETag.
+ * - `meta`: key `key`. One row, `sync`, with the data version and the last sync time.
  */
 export const DB_NAME = "fini_field";
 const DB_VERSION = 1;
@@ -16,11 +16,7 @@ const DB_VERSION = 1;
 export type Language = "en" | "tet";
 export type StoredSpecies = Species & { language: Language };
 export type Photo = { media_id: number; storage_version: number; blob: Blob };
-/**
- * `etag` is the `/api/bundle` ETag the server sent with the stored data. It is absent when the
- * server sends none, and after an incremental sync.
- */
-export type SyncMeta = { version: number; syncedAt: string; etag?: string | undefined };
+export type SyncMeta = { version: number; syncedAt: string };
 
 const request = <T>(req: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -85,10 +81,10 @@ async function writeAtomically(
 }
 
 /**
- * Replaces every species and media row with the bundle's, and records its version and `etag`,
- * in one transaction. If anything fails, the previous data stays exactly as it was.
+ * Replaces every species and media row with the bundle's, and records its version, in one
+ * transaction. If anything fails, the previous data stays exactly as it was.
  */
-export async function saveBundle(db: IDBDatabase, bundle: Bundle, syncedAt: string, etag?: string) {
+export async function saveBundle(db: IDBDatabase, bundle: Bundle, syncedAt: string) {
   await writeAtomically(db, ["species", "media", "meta"], (tx) => {
     const species = tx.objectStore("species");
     const media = tx.objectStore("media");
@@ -97,7 +93,7 @@ export async function saveBundle(db: IDBDatabase, bundle: Bundle, syncedAt: stri
     bundle.species_en.forEach((row) => species.put({ ...row, language: "en" }));
     bundle.species_tet.forEach((row) => species.put({ ...row, language: "tet" }));
     bundle.media.forEach((row) => media.put(row));
-    tx.objectStore("meta").put({ key: "sync", version: bundle.version, syncedAt, etag });
+    tx.objectStore("meta").put({ key: "sync", version: bundle.version, syncedAt });
   });
 }
 
@@ -149,7 +145,7 @@ export async function applyIncremental(
 export async function readSyncMeta(db: IDBDatabase): Promise<SyncMeta | undefined> {
   const tx = db.transaction("meta", "readonly");
   const row = await request<SyncMeta | undefined>(tx.objectStore("meta").get("sync"));
-  return row && { version: row.version, syncedAt: row.syncedAt, etag: row.etag };
+  return row && { version: row.version, syncedAt: row.syncedAt };
 }
 
 /** Records a successful check that found nothing new. Does nothing before the first sync. */

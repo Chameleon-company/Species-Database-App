@@ -37,26 +37,25 @@ export async function syncOnce({
   let updated = false;
   let version = meta?.version ?? 0;
 
-  const downloadBundle = async (etag: string | undefined) => {
-    const result = await fetchBundle(apiBase, etag, fetchFn);
-    if (result.status === "not-modified") return markSynced(db, syncedAt);
-    await saveBundle(db, result.bundle, syncedAt, result.etag);
+  const downloadBundle = async () => {
+    const bundle = await fetchBundle(apiBase, undefined, fetchFn);
+    await saveBundle(db, bundle, syncedAt);
     updated = true;
-    version = result.bundle.version;
+    version = bundle.version;
   };
 
   if (!meta) {
-    await downloadBundle(undefined);
+    await downloadBundle();
   } else {
     const changes = await fetchChanges(apiBase, meta.version, fetchFn);
     if (changes.upToDate) {
       await markSynced(db, syncedAt);
     } else if (changes.forceBundle) {
-      await downloadBundle(meta.etag);
+      await downloadBundle();
     } else {
       const incremental = await fetchIncremental(apiBase, meta.version, fetchFn);
       if (incremental.forceBundle) {
-        await downloadBundle(meta.etag);
+        await downloadBundle();
       } else {
         await applyIncremental(db, incremental, syncedAt);
         updated =
