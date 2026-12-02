@@ -23,8 +23,10 @@ const apiUrl = (apiBase: string | undefined, path: string) => {
   return `${apiBase.replace(/\/+$/, "")}${path}`;
 };
 
+const API_TIMEOUT_MS = 30_000;
+
 async function getJson<T>(url: string, path: string, fetchFn: typeof fetch) {
-  const res = await fetchFn(url);
+  const res = await fetchFn(url, { signal: AbortSignal.timeout(API_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`GET ${path} failed with ${res.status}`);
   return (await res.json()) as T;
 }
@@ -39,7 +41,11 @@ export async function fetchBundle(
   fetchFn: typeof fetch = fetch,
 ): Promise<Bundle> {
   const path = "/api/bundle";
-  const res = await fetchFn(apiUrl(apiBase, path), init);
+  const res = await fetchFn(apiUrl(apiBase, path), { 
+    signal: AbortSignal.timeout(API_TIMEOUT_MS), 
+    ...init 
+  });
+  
   if (!res.ok) throw new Error(`GET ${path} failed with ${res.status}`);
   const body = (await res.json()) as Partial<Bundle>;
   if (typeof body.version !== "number") throw new Error("GET /api/bundle returned no version");

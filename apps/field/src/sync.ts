@@ -92,10 +92,11 @@ export async function cachePhotos(db: IDBDatabase, fetchFn: typeof fetch = fetch
   );
 
   let failed = 0;
+  const PHOTO_TIMEOUT_MS = 5 * 60_000;
   for (const media of photos) {
     if (cached.get(media.media_id) === media.storage_version) continue;
     try {
-      const res = await fetchFn(media.download_link);
+      const res = await fetchFn(media.download_link, { signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS) });
       if (!res.ok) throw new Error(`Photo ${media.media_id} failed with ${res.status}`);
       const blob = await res.blob();
       if (blob.size === 0) throw new Error(`Photo ${media.media_id} is empty`);
