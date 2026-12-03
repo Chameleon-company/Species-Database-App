@@ -1,13 +1,16 @@
 import { fetchBundle, fetchChanges, fetchIncremental } from "./bundle.ts";
 import {
+  type PhotoFailures,
   applyIncremental,
   deletePhotos,
   markSynced,
   putPhoto,
   readMedia,
+  readPhotoFailures,
   readPhotoVersions,
   readSyncMeta,
   saveBundle,
+  savePhotoFailures,
   isStorageFull,
 } from "./db.ts";
 
@@ -77,7 +80,7 @@ export async function syncOnce({
   // Photos can take minutes on a slow connection, so the list must not wait for them.
   if (updated) onData?.();
 
-  const photosFailed = await cachePhotos(db, fetchFn);
+  const photosFailed = await cachePhotos(db, fetchFn, Date.parse(syncedAt));
   return {
     updated,
     version,
@@ -90,15 +93,31 @@ export async function syncOnce({
 /** Videos are left out until the app needs them offline. */
 const isPhoto = (mediaType: string | null) => mediaType !== "video";
 
+/** Long, because some photos are many megabytes and connections can be slow. */
+const PHOTO_TIMEOUT_MS = 5 * 60_000;
+
+/** How long to leave a photo the server would not give. The last delay repeats. */
+export const PHOTO_RETRY_DELAYS_MS = [10 * 60_000, 60 * 60_000, 24 * 60 * 60_000];
+
 /**
  * Downloads every photo that is not cached, or whose `storage_version` differs from the cached
  * copy, and drops cached photos whose media row is gone. A cached photo is replaced only after
  * its new file has downloaded, so a failure keeps the old file. Downloads run one at a time to
- * go easy on slow connections. Returns the number of downloads that failed.
+ * go easy on slow connections.
+ *
+ * A photo the server answers with an error or an empty file is left alone for longer each time,
+ * until its `storage_version` changes. A request that gets no answer is not counted, because the
+ * phone may just be offline. `failed` counts every photo still missing, waiting ones included.
  */
-export async function cachePhotos(db: IDBDatabase, fetchFn: typeof fetch = fetch) {
+export async function cachePhotos(
+  db: IDBDatabase,
+  fetchFn: typeof fetch = fetch,
+  now = Date.now(),
+) {
   const photos = (await readMedia(db)).filter((m) => isPhoto(m.media_type) && m.download_link);
   const cached = await readPhotoVersions(db);
+  const previous = await readPhotoFailures(db);
+  const failures: PhotoFailures = {};
 
   const wanted = new Set(photos.map((m) => m.media_id));
   await deletePhotos(
@@ -108,29 +127,37 @@ export async function cachePhotos(db: IDBDatabase, fetchFn: typeof fetch = fetch
 
   let storageFull = false;
   let failed = 0;
-  const PHOTO_TIMEOUT_MS = 5 * 60_000;
   for (const media of photos) {
-    if (cached.get(media.media_id) === media.storage_version) continue;
+    const { media_id: id, storage_version } = media;
+    if (cached.get(id) === storage_version) continue;
+    // A new file gets a fresh start.
+    const earlier = previous[id]?.storage_version === storage_version ? previous[id] : undefined;
+    if (earlier) failures[id] = earlier;
+    if (storageFull || (earlier && now < earlier.retryAt)) {
+      failed += 1;
+      continue;
+    }
     try {
       const res = await fetchFn(media.download_link, {
         signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS),
       });
-      if (!res.ok) throw new Error(`Photo ${media.media_id} failed with ${res.status}`);
-      const blob = await res.blob();
-      if (blob.size === 0) throw new Error(`Photo ${media.media_id} is empty`);
-      await putPhoto(db, {
-        media_id: media.media_id,
-        storage_version: media.storage_version,
-        blob,
-      });
+      const blob = res.ok ? await res.blob() : undefined;
+      if (!blob || blob.size === 0) {
+        const attempts = (earlier?.attempts ?? 0) + 1;
+        const step = Math.min(attempts, PHOTO_RETRY_DELAYS_MS.length) - 1;
+        failures[id] = { storage_version, attempts, retryAt: now + PHOTO_RETRY_DELAYS_MS[step]! };
+        failed += 1;
+        continue;
+      }
+      await putPhoto(db, { media_id: id, storage_version, blob });
+      delete failures[id];
     } catch (error) {
       failed += 1;
-      if (isStorageFull(error)) {
-        // Every later photo would download and then fail to save too.
-        storageFull = true;
-        break;
-      }
+      // Every later photo would download and then fail to save too.
+      if (isStorageFull(error)) storageFull = true;
     }
   }
+  // A full phone has no room for this either, and nothing is lost by trying those photos again.
+  if (!storageFull) await savePhotoFailures(db, failures);
   return { failed, storageFull };
 }

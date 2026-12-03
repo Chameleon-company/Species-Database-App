@@ -8,7 +8,8 @@ import type { Species } from "@sda/shared/species";
  *   `language` ("en" or "tet").
  * - `media`: key `media_id`. The bundle's media rows.
  * - `photos`: key `media_id`. A cached file with the `storage_version` it was downloaded at.
- * - `meta`: key `key`. One row, `sync`, with the data version and the last sync time.
+ * - `meta`: key `key`. Row `sync` has the data version and the last sync time. Row
+ *   `photoFailures` has the photos the server would not give.
  */
 export const DB_NAME = "fini_field";
 const DB_VERSION = 1;
@@ -17,6 +18,9 @@ export type Language = "en" | "tet";
 export type StoredSpecies = Species & { language: Language };
 export type Photo = { media_id: number; storage_version: number; blob: Blob };
 export type SyncMeta = { version: number; syncedAt: string };
+export type PhotoFailure = { storage_version: number; attempts: number; retryAt: number };
+/** By `media_id`. */
+export type PhotoFailures = Record<number, PhotoFailure>;
 
 const request = <T>(req: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -203,6 +207,21 @@ export async function putPhoto(db: IDBDatabase, photo: Photo) {
   const tx = db.transaction("photos", "readwrite");
   const done = complete(tx);
   tx.objectStore("photos").put(photo);
+  await done;
+}
+
+export async function readPhotoFailures(db: IDBDatabase): Promise<PhotoFailures> {
+  const tx = db.transaction("meta", "readonly");
+  const row = await request<{ failures: PhotoFailures } | undefined>(
+    tx.objectStore("meta").get("photoFailures"),
+  );
+  return row?.failures ?? {};
+}
+
+export async function savePhotoFailures(db: IDBDatabase, failures: PhotoFailures) {
+  const tx = db.transaction("meta", "readwrite");
+  const done = complete(tx);
+  tx.objectStore("meta").put({ key: "photoFailures", failures });
   await done;
 }
 
