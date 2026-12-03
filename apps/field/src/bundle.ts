@@ -41,11 +41,11 @@ export async function fetchBundle(
   fetchFn: typeof fetch = fetch,
 ): Promise<Bundle> {
   const path = "/api/bundle";
-  const res = await fetchFn(apiUrl(apiBase, path), { 
-    signal: AbortSignal.timeout(API_TIMEOUT_MS), 
-    ...init 
+  const res = await fetchFn(apiUrl(apiBase, path), {
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
+    ...init,
   });
-  
+
   if (!res.ok) throw new Error(`GET ${path} failed with ${res.status}`);
   const body = (await res.json()) as Partial<Bundle>;
   if (typeof body.version !== "number") throw new Error("GET /api/bundle returned no version");
@@ -68,10 +68,11 @@ export async function fetchChanges(
 ): Promise<Changes> {
   const path = "/api/species/changes";
   const url = `${apiUrl(apiBase, path)}?since_version=${encodeURIComponent(sinceVersion)}`;
-  const body = await getJson<{ 
-    up_to_date?: boolean; 
-    force_bundle?: boolean; 
-    latest_version?: number }>(url, path, fetchFn);
+  const body = await getJson<{
+    up_to_date?: boolean;
+    force_bundle?: boolean;
+    latest_version?: number;
+  }>(url, path, fetchFn);
   if (typeof body.latest_version !== "number")
     throw new Error("GET /api/species/changes returned no latest_version");
   return {
