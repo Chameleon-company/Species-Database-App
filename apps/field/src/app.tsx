@@ -189,9 +189,13 @@ function SyncStatus({ sync, hasData, locale }: SyncStatusProps) {
     if (lastSynced) parts.push(lastSynced);
   } else {
     parts.push(lastSynced || translate(locale, "notSyncedYet"));
-    if (sync?.error) parts.push(translate(locale, "syncFailed"));
-    if (sync?.photosPending)
-      parts.push(translate(locale, "photosPending", { count: sync.photosPending }));
+    // Neither "will retry" message applies to a full phone.
+    if (sync?.storageFull) parts.push(translate(locale, "storageFull"));
+    else {
+      if (sync?.error) parts.push(translate(locale, "syncFailed"));
+      if (sync?.photosPending)
+        parts.push(translate(locale, "photosPending", { count: sync.photosPending }));
+    }
   }
   return <p role="status">{parts.join(" ")}</p>;
 }

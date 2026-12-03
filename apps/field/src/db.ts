@@ -49,6 +49,10 @@ export function openDb(factory: IDBFactory = indexedDB, name = DB_NAME): Promise
   });
 }
 
+/** True when a write failed because the device has no room left. */
+export const isStorageFull = (error: unknown) =>
+  error instanceof DOMException && error.name === "QuotaExceededError";
+
 export async function requestPersistentStorage(): Promise<boolean> {
   try {
     if (!navigator.storage?.persist) return false;

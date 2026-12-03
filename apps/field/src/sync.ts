@@ -8,6 +8,7 @@ import {
   readPhotoVersions,
   readSyncMeta,
   saveBundle,
+  isStorageFull,
 } from "./db.ts";
 
 export type SyncResult = {
@@ -17,6 +18,8 @@ export type SyncResult = {
   syncedAt: string;
   /** Photos that are missing or out of date because their download failed. */
   photosFailed: number;
+  /** True when the device ran out of room while saving photos. */
+  storageFull: boolean;
 };
 
 type SyncOptions = {
@@ -75,7 +78,13 @@ export async function syncOnce({
   if (updated) onData?.();
 
   const photosFailed = await cachePhotos(db, fetchFn);
-  return { updated, version, syncedAt, photosFailed };
+  return {
+    updated,
+    version,
+    syncedAt,
+    photosFailed: photosFailed.failed,
+    storageFull: photosFailed.storageFull,
+  };
 }
 
 /** Videos are left out until the app needs them offline. */
@@ -97,6 +106,7 @@ export async function cachePhotos(db: IDBDatabase, fetchFn: typeof fetch = fetch
     [...cached.keys()].filter((id) => !wanted.has(id)),
   );
 
+  let storageFull = false;
   let failed = 0;
   const PHOTO_TIMEOUT_MS = 5 * 60_000;
   for (const media of photos) {
@@ -113,9 +123,14 @@ export async function cachePhotos(db: IDBDatabase, fetchFn: typeof fetch = fetch
         storage_version: media.storage_version,
         blob,
       });
-    } catch {
+    } catch (error) {
       failed += 1;
+      if (isStorageFull(error)) {
+        // Every later photo would download and then fail to save too.
+        storageFull = true;
+        break;
+      }
     }
   }
-  return failed;
+  return { failed, storageFull };
 }

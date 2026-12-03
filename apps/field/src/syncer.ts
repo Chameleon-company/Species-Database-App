@@ -1,3 +1,4 @@
+import { isStorageFull } from "./db.ts";
 import type { SyncResult } from "./sync.ts";
 
 export type SyncState = {
@@ -8,6 +9,8 @@ export type SyncState = {
   error: string | undefined;
   /** Photos still to download after the last attempt. */
   photosPending: number;
+  /** True when the last attempt stopped because the device has no room left. */
+  storageFull: boolean;
 };
 
 type SyncerOptions = {
@@ -37,7 +40,13 @@ export function createSyncer({
   win = window,
   doc = document,
 }: SyncerOptions) {
-  let state: SyncState = { running: false, syncedAt, error: undefined, photosPending: 0 };
+  let state: SyncState = {
+    running: false,
+    syncedAt,
+    error: undefined,
+    photosPending: 0,
+    storageFull: false,
+  };
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
@@ -60,18 +69,26 @@ export function createSyncer({
     try {
       const result = await run();
       if (stopped) return;
-      failures = result.photosFailed > 0 ? failures + 1 : 0;
+      // Retrying on a timer cannot help until the user frees some space.
+      failures = !result.storageFull && result.photosFailed > 0 ? failures + 1 : 0;
       set({
         running: false,
         syncedAt: result.syncedAt,
         error: undefined,
         photosPending: result.photosFailed,
+        storageFull: result.storageFull,
       });
     } catch (error) {
       if (stopped) return;
       console.error(error);
-      failures += 1;
-      set({ running: false, error: error instanceof Error ? error.message : String(error) });
+      // The device can be too full to save even the species.
+      const storageFull = isStorageFull(error);
+      failures = storageFull ? 0 : failures + 1;
+      set({
+        running: false,
+        error: error instanceof Error ? error.message : String(error),
+        storageFull,
+      });
     }
     if (failures > 0) scheduleRetry();
   }
