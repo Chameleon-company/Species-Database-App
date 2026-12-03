@@ -13,8 +13,6 @@ export type SyncState = {
 type SyncerOptions = {
   run: () => Promise<SyncResult>;
   onState: (state: SyncState) => void;
-  /** Called after a sync that replaced the stored data. */
-  onUpdated?: () => void;
   syncedAt?: string;
   /** Waits before each retry; the last one repeats. */
   retryDelaysMs?: number[];
@@ -34,7 +32,6 @@ export const RETRY_DELAYS_MS = [30_000, 2 * 60_000, 10 * 60_000];
 export function createSyncer({
   run,
   onState,
-  onUpdated,
   syncedAt,
   retryDelaysMs = RETRY_DELAYS_MS,
   win = window,
@@ -70,7 +67,6 @@ export function createSyncer({
         error: undefined,
         photosPending: result.photosFailed,
       });
-      if (result.updated) onUpdated?.();
     } catch (error) {
       if (stopped) return;
       console.error(error);

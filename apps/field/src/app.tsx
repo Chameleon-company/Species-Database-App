@@ -106,9 +106,13 @@ export function App() {
       if (cancelled) return;
 
       const syncer = createSyncer({
-        run: () => syncOnce({ db: database, apiBase: import.meta.env.VITE_API_BASE }),
+        run: () =>
+          syncOnce({
+            db: database,
+            apiBase: import.meta.env.VITE_API_BASE,
+            onData: () => void showStored(database),
+          }),
         onState: setSync,
-        onUpdated: () => void showStored(database),
         syncedAt: meta?.syncedAt,
       });
       offline.current = { db: database, syncer };

@@ -24,6 +24,8 @@ type SyncOptions = {
   apiBase: string | undefined;
   fetchFn?: typeof fetch;
   now?: () => string;
+  /** Called once the new species and media are stored, before any photo downloads. */
+  onData?: () => void;
 };
 
 export async function syncOnce({
@@ -31,6 +33,7 @@ export async function syncOnce({
   apiBase,
   fetchFn = fetch,
   now = () => new Date().toISOString(),
+  onData,
 }: SyncOptions): Promise<SyncResult> {
   const meta = await readSyncMeta(db);
   const syncedAt = now();
@@ -68,6 +71,9 @@ export async function syncOnce({
     }
   }
 
+  // Photos can take minutes on a slow connection, so the list must not wait for them.
+  if (updated) onData?.();
+
   const photosFailed = await cachePhotos(db, fetchFn);
   return { updated, version, syncedAt, photosFailed };
 }
@@ -96,7 +102,9 @@ export async function cachePhotos(db: IDBDatabase, fetchFn: typeof fetch = fetch
   for (const media of photos) {
     if (cached.get(media.media_id) === media.storage_version) continue;
     try {
-      const res = await fetchFn(media.download_link, { signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS) });
+      const res = await fetchFn(media.download_link, {
+        signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS),
+      });
       if (!res.ok) throw new Error(`Photo ${media.media_id} failed with ${res.status}`);
       const blob = await res.blob();
       if (blob.size === 0) throw new Error(`Photo ${media.media_id} is empty`);
