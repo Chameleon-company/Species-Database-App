@@ -1,5 +1,5 @@
 # SDA Field Photo Guide
-## Matadalan Fotografia Ai-horis nian
+## MATADALAN FOTOGRAFIA BA EKIPA KAMPU
 
 **Species Database App (SDA) | Rai Matak Program**
 
@@ -19,22 +19,22 @@ Fotografia parte sira tuirmai bainhira bele. La'ós ai-horis hotu-hotu mak iha f
 
 **A. Whole tree | Ai-horis tomak**
 
-- **English:** Photograph the entire tree, from the base to the top. Stand far enough away to fit the whole tree in the photo.
-- **Tetum:** Fotografia ai-horis tomak, husi hun to'o tutun. Hakat ba kotuk atu bele hatudu ai-horis tomak iha fotografia.
+- **English:** Photograph the entire tree, from the base to the top. Step back so the whole tree fits in the photo.
+- **Tetum:** Hasai foto ba ai-horis tomak, husi hun to’o leten. Hamrik dook atu ai-hun tomak bele sai.
 
 ![Example of a whole tree](images/toona_ciliata_habitat_01.jpg)
 
 **B. Leaves | Tahan**
 
-- **English:** Take close-up photos of the leaves. Show their shape and how they grow on the branch. If possible, photograph both sides.
-- **Tetum:** Fotografia tahan besik. Hatudu forma tahan nian no oinsá tahan sira moris iha sanak. Se bele, hasai foto parte leten no parte kraik tahan nian.
+- **English:** Photograph a few leaves clearly. Show their shape, edges and how they attach to the branch
+- **Tetum:** Hasai foto ba tahan balun ho klaru. Hatudu forma, sorin no oinsá tahan sira-iha ninia sanak sira.
 
 ![Example of leaves](images/tectona_grandis_leaf_01.jpg)
 
-**C. Bark and trunk | Kulit no hun ai-horis nian**
+**C. Bark and trunk | Ai Nia Kulit/Ai Lolon**
 
-- **English:** Take a close-up photo of the trunk and its bark. Make sure the bark's texture and colour are clear.
-- **Tetum:** Hasai foto besik ai-hun no ninia kulit. Haree katak fotografia hatudu didi'ak textura no kór kulit nian.
+- **English:** Take a close-up of the bark. Show its texture, colour and patterns.
+- **Tetum:** Hasai foto besik ba ai nia lolon. Hatudu textura, kor no padraun.
 
 ![General example of tree bark](images/tree-bark-wikimedia.jpg)
 
@@ -42,91 +42,71 @@ Fotografia parte sira tuirmai bainhira bele. La'ós ai-horis hotu-hotu mak iha f
 
 **D. Flowers | Funan**
 
-- **English:** If the tree has flowers, photograph them clearly. Try to show their shape and colour.
-- **Tetum:** Se ai-horis ne'e iha funan, hasai foto nia funan sira ho klaru. Hatudu forma no kór funan nian.
+- **English:** Photograph flowers clearly. Include a close-up showing their shape and colour.
+- **Tetum:** Hasai foto ai nia funan sira ho klaru. Inklui fotografia besik atu hatudu forma no kor.
 
 ![Example of flowers](images/aleurites_moluccana_flower_01.jpg)
 
-**E. Fruit and seeds | Fuan no fini**
+**E. Fruit and seeds | Fuan/Fini**
 
-- **English:** Photograph both young (unripe) and mature (ripe) fruits and seeds, whenever they are available. Take clear close-up photos and, where possible, photograph them while still attached to the tree. You can also photograph fallen fruits or seeds if it is safe to do so. Mature seeds are especially important because they are needed for seed germination. Make sure to photograph mature seeds clearly.
-- **Tetum:** Hasai foto ba fuan no fini ne'ebé seidauk tuan no ne'ebé tuan ona, bainhira iha. Hasai foto besik ho klaru no, bainhira bele, hasai foto ba sira bainhira sira sei iha ai nia sanak sira. Ita bele hasai foto mós fuan ka fini ne'ebé monu ona, se ne’e seguru liu. Fini ne'ebé tuan ona importante tebes tanba fini bele moris hodi halo jerminasaun. Hasai foto ba ai musan tuan sira ho klaru.
+- **English:** Photograph both young (unripe) and mature (ripe) fruits and seeds. Take clear close-up photos, preferably while they are still attached to the tree. Mature seeds are especially important because they are needed for seed germination. 
+- **Tetum:** Hasai foto ba fuan sira ne’ebe nurak(seidauk tasak) no tuan (tasak ona). Hasai foto besik ho klaru, bainhira bele, no foto ba sira bainhira sira seri belit ai nia sanak sira. Fini ne’ebé tuan ona importante tebes atu tanba presiza uza ba halo jerminasuan. 
 
 ![Example of seeds](images/azadirachta_indica_seed_01.jpg)
 
 ---
 
-### 2. How to take good photos | Oinsá atu halo fotografia di'ak
+### 2. PHOTO TIPS | DICA FOTOGRAFIA
 
-**English**
+Use natural light. Keep the camera steady and focus clearly. Avoid shadows, blur and filters. Do not damage the tree.
 
-- Use natural daylight where possible.
-- Keep the camera steady and make sure the subject is in focus.
-- Avoid dark, blurry or overly bright photos.
-- Stand far enough away to capture the whole tree. Move closer when photographing details such as leaves, bark, flowers and fruit.
-- Take more than one photo of each part when possible.
-- Do not use filters or change the photo colours.
-- Do not damage the tree or remove parts just to take a photo.
+Uza naroman natural. Kaer kamera ho metin no halo imajen sai klaru. Evita mahon, imajen malahuk no filtru. La bele estraga ai-horis.
 
-**Tetum**
+**DISTANCE • LIGHT • FOCUS**
 
-- Bainhira bele, uza naroman loron.
-- Kaer kamera metin no asegura katak buat ne'ebé ita fotografia iha fókus.
-- Evita fotografia ne'ebé nakukun, la klaru ka naroman liu.
-- Hakat ba kotuk atu fotografia ai-horis tomak. Besik ba ai-horis bainhira fotografia detallu hanesan tahan, kulit, funan no fuan.
-- Bainhira bele, halo fotografia liu ida ba parte ida-idak.
-- Labele uza filtru ka troka kór fotografia nian.
-- Labele estraga ai-horis ka hasai parte ai-horis nian de'it atu halo fotografia.
+**DISTANSIA • NAROMAN • FOKUS**
 
 ---
 
-### 3. Photo file names | Naran arkivu fotografia
+### 3. PHOTO FILE NAME | NARAN ARKIVU FOTOGRAFIA
 
-**English:** Give each photo a file name that includes the species name, date and photo number.
+**English:** Name each photo using the species name, date and photo number.
 
-**Tetum:** Tau naran ba fotografia ida-idak ne'ebé inklui naran espesie, data no númeru fotografia nian.
+**Tetum:** Tau naran ba fotografia ida-idak uza naran espesie, data no númeru fotografia nian.
 
-Use this format:
+**Format:** `ScientificName_YYYY-MM-DD_01.jpg`
 
-`ScientificName_YYYY-MM-DD_01.jpg`
+**Example:** `Tectona_grandis_2026-11-18_01.jpg`
 
-**Example:**
+**If the species is unknown:** `Unknown_2026-11-18_01.jpg`
 
-`Tectona_grandis_2026-11-18_01.jpg`
-
-`Tectona_grandis_2026-11-18_02.jpg`
-
-If you do not know the species name, do not guess. Use:
-
-`Unknown_2026-11-18_01.jpg`
-
-Record the location and any other known plant information separately.
-
-Se ita la hatene naran espesie, labele halo suposisaun. Uza `Unknown`. Hakerek fatin no informasaun seluk ne'ebé ita hatene iha rejistu ketak.
+**Tetum:** Se ita la hatene naran espesie, labele halo suposisaun. Uza `Unknown`.
 
 ---
 
-### 4. Before submitting | Antes haruka fotografia
+### 4. BEFORE SENDING | ANTES HARUK
 
-**English — Check that:**
+**ENGLISH — Check that:**
 
-- [ ] The photos are clear and not blurry.
-- [ ] The whole tree and all available plant parts have been photographed.
+- [ ] Photos are clear and in focus.
+- [ ] The whole tree and available plant parts have been photographed.
+- [ ] Correct file names have been used.
+- [ ] No filters have been applied.
+- [ ] Photos are saved in the agreed shared folder.
 - [ ] Both young and mature fruits/seeds have been photographed, if available.
 - [ ] Mature seeds have been photographed clearly, if available.
-- [ ] Each photo has the correct file name.
-- [ ] The photos have not been edited with filters.
-- [ ] The photos are saved in the agreed shared folder.
 
-**Tetum — Konfirma katak:**
+**TETUM — Konfirma katak:**
 
 - [ ] Fotografia sira klaru no la malahuk.
-- [ ] Ai-horis tomak no parte hotu ne'ebé disponivel fotografia ona.
-- [ ] Fuan no fini ne'ebé seidauk tuan no ne'ebé tuan ona fotografia ona, se iha.
-- [ ] Fini tuan fotografia ona ho klaru, se iha.
-- [ ] Fotografia ida-idak iha naran arkivu ne'ebé loos.
+- [ ] Ai-horis tomak no parte disponivel fotografia ona.
+- [ ] Naran arkivu loos.
 - [ ] La uza filtru ka troka fotografia sira.
 - [ ] Fotografia sira rai ona iha pasta partillada ne'ebé konkorda ona.
+- [ ] Fuan no fini ne'ebé seidauk tuan no ne'ebé tuan hasai ona fotografia ona, se iha.
+- [ ] Fini tuan fotografia ona ho klaru, se iha.
+
+---
 
 **Questions? Contact the SDA project team.**
 
