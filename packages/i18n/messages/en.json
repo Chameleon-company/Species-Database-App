@@ -247,5 +247,17 @@
   "accountMenu": "Account menu",
   "openMenu": "Open menu",
   "clearSearch": "Clear search",
-  "notifications": "Notifications"
+  "notifications": "Notifications",
+  "downloadingSpecies": "Downloading species…",
+  "syncing": "Syncing…",
+  "lastSynced": "Last synced {time}.",
+  "notSyncedYet": "Not synced yet.",
+  "syncFailed": "Sync failed. Will retry.",
+  "photosPending": "{count} photos not downloaded yet. Will retry.",
+  "deleteOfflineData": "Delete offline data",
+  "deleteOfflineConfirm": "Delete the offline data?",
+  "offlineDataDeleted": "Offline data deleted. It downloads again the next time you open the app online.",
+  "offlineDeleteFailed": "Could not delete the offline data. Reload the app and try again.",
+  "offlineOpenFailed": "Could not open the offline data. Reload the app and try again.",
+  "storageFull": "The phone is full. Free some space to download the rest."
 }

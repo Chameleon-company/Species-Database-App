@@ -247,5 +247,17 @@
   "accountMenu": "Menu konta",
   "openMenu": "Loke menu",
   "clearSearch": "Limpa buka",
-  "notifications": "Notifikasaun"
+  "notifications": "Notifikasaun",
+  "downloadingSpecies": "Download hela espésie…",
+  "syncing": "Sinkroniza hela…",
+  "lastSynced": "Sinkroniza ikus iha {time}.",
+  "notSyncedYet": "Seidauk sinkroniza.",
+  "syncFailed": "Sinkronizasaun falla. Sei tenta fali.",
+  "photosPending": "Foto {count} seidauk download. Sei tenta fali.",
+  "deleteOfflineData": "Apaga dadus offline",
+  "deleteOfflineConfirm": "Apaga dadus offline?",
+  "offlineDataDeleted": "Dadus offline apagadu ona. Sei download fali bainhira ita loke aplikasaun ho internet.",
+  "offlineDeleteFailed": "La konsege apaga dadus offline. Loke fali aplikasaun no tenta fali.",
+  "offlineOpenFailed": "La konsege loke dadus offline. Loke fali aplikasaun no tenta fali.",
+  "storageFull": "Telefone nakonu ona. Hamamuk fatin balu atu download sira seluk."
 }
