@@ -340,14 +340,14 @@ sync_triggers() {
     pgq -d "$DB" -c "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE '%\_sync\_%';"
 }
 
-# The changelog rows that the SQL in $1 writes, sorted. The SQL is rolled back,
+# The changelog rows that the SQL in $1 writes, by record and then in version order. The SQL is rolled back,
 # so no data changes. $1 must not contain a SELECT.
 logged() {
     pgq -d "$DB" -c "BEGIN" \
         -c "CREATE TEMP TABLE mark ON COMMIT DROP AS SELECT coalesce(max(change_id), 0) AS id FROM changelog" \
         -c "$1" \
-        -c "SELECT coalesce(string_agg(r, ', ' ORDER BY r), 'none') FROM (
-                SELECT entity_type || ' ' || operation || ' ' || coalesce(entity_id::text, '-') AS r
+        -c "SELECT coalesce(string_agg(r, ', ' ORDER BY entity_type, entity_id, version), 'none') FROM (
+                SELECT version, entity_type, entity_id, entity_type || ' ' || operation || ' ' || coalesce(entity_id::text, '-') AS r
                 FROM changelog WHERE change_id > (SELECT id FROM mark)) q" \
         -c "ROLLBACK"
 }
@@ -376,16 +376,16 @@ check_004() {
     expect_logged "none" "UPDATE species_en SET habitat = habitat; UPDATE species_tet SET habitat = habitat; UPDATE media SET alt_text = alt_text" \
         "an update that changes nothing"
     expect_logged "species UPDATE 2" "DELETE FROM species_tet WHERE species_id = 2" "removing a translation"
-    expect_logged "media CREATE 900, media DELETE 900, media UPDATE 900" \
+    expect_logged "media CREATE 900, media UPDATE 900, media DELETE 900" \
         "INSERT INTO media (media_id, species_id, species_name, media_type, download_link) VALUES (900, 2, 'x', 'image', 'https://example.org/c.jpg');
          UPDATE media SET alt_text = 'edited' WHERE media_id = 900;
          DELETE FROM media WHERE media_id = 900" \
         "media writes"
-    local media_of_1; media_of_1=$(pgq -d "$DB" -c "SELECT string_agg('media DELETE ' || media_id, ', ' ORDER BY media_id::text) FROM media WHERE species_id = 1;")
+    local media_of_1; media_of_1=$(pgq -d "$DB" -c "SELECT string_agg('media DELETE ' || media_id, ', ' ORDER BY media_id) FROM media WHERE species_id = 1;")
     [ -n "$media_of_1" ] || fail "species 1 has no media to cascade"
-    expect_logged "$media_of_1, species DELETE 1, species UPDATE 1" "DELETE FROM species_en WHERE species_id = 1" \
+    expect_logged "$media_of_1, species DELETE 1" "DELETE FROM species_en WHERE species_id = 1" \
         "a species delete and its cascade"
-    expect_logged "species CREATE 40, species DELETE 2, species UPDATE 2, species UPDATE 40" \
+    expect_logged "species DELETE 2, species UPDATE 2, species CREATE 40, species UPDATE 40" \
         "ALTER TABLE species_tet DROP CONSTRAINT species_tet_species_id_fkey;
          UPDATE species_en SET species_id = 40 WHERE species_id = 2;
          UPDATE species_tet SET species_id = 40 WHERE species_id = 2" \

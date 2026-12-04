@@ -221,6 +221,14 @@ BEGIN
         END IF;
     END IF;
 
+    -- The cascade from species_en removes this row after the species is gone.
+    -- The species DELETE is already logged.
+    IF translation AND TG_OP = 'DELETE' AND NOT EXISTS (
+        SELECT 1 FROM public.species_en e WHERE e.species_id = ids[1]
+    ) THEN
+        RETURN NULL;
+    END IF;
+
     -- One writer at a time until the transaction ends. Without this, two writers
     -- can take the same version, or a higher version can become visible first,
     -- and a phone that synced past it would never get the lower one.
