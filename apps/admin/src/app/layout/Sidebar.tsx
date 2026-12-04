@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { NavLink, useMatch } from "react-router-dom";
+import { Link, useMatchRoute, type LinkProps } from "@tanstack/react-router";
 import { ChartColumn, House, Images, LogOut, ShieldCheck, TreeDeciduous, Users } from "lucide-react";
 import {
   Sidebar,
@@ -19,7 +19,7 @@ import Logo from "../../assets/logo-color.png";
 import { useLanguage } from "../../useLanguage";
 import { useLogout } from "./useLogout";
 
-const NAV_ITEMS: { to: string; labelKey: MessageKey; Icon: ComponentType<{ className?: string }> }[] = [
+const NAV_ITEMS: { to: LinkProps["to"]; labelKey: MessageKey; Icon: ComponentType<{ className?: string }> }[] = [
   { to: "/", labelKey: "dashboard", Icon: House },
   { to: "/species", labelKey: "species", Icon: TreeDeciduous },
   { to: "/media", labelKey: "media", Icon: Images },
@@ -34,21 +34,23 @@ const itemClass =
 const iconBoxClass =
   "flex size-8 shrink-0 items-center justify-center rounded-lg text-faint transition-colors group-hover/nav:bg-muted group-hover/nav:text-brand-mid group-data-[active=true]/nav:bg-brand-chip group-data-[active=true]/nav:text-primary";
 
-function NavItem({ to, label, Icon }: { to: string; label: string; Icon: ComponentType<{ className?: string }> }) {
-  const active = useMatch({ path: to, end: to === "/" }) !== null;
+function NavItem({ to, label, Icon }: { to: LinkProps["to"]; label: string; Icon: ComponentType<{ className?: string }> }) {
+  const matchRoute = useMatchRoute();
+  const exact = to === "/";
+  const active = Boolean(matchRoute({ to, fuzzy: !exact }));
   const { setOpenMobile } = useSidebar();
 
   return (
     <SidebarMenuItem>
       <SidebarMenuButton asChild isActive={active} className={itemClass}>
-        <NavLink to={to} end={to === "/"} onClick={() => setOpenMobile(false)}>
+        <Link to={to} activeOptions={{ exact }} onClick={() => setOpenMobile(false)}>
           <span className="absolute top-1/2 left-0 h-6 w-0.75 -translate-y-1/2 rounded-r bg-brand-mid opacity-0 transition-opacity group-hover/nav:opacity-40 group-data-[active=true]/nav:opacity-100" />
           <span className={iconBoxClass}>
             <Icon className="size-4.5" />
           </span>
           <span className="flex-1 truncate">{label}</span>
           {active && <span className="size-1.5 rounded-full bg-brand-mid" />}
-        </NavLink>
+        </Link>
       </SidebarMenuButton>
     </SidebarMenuItem>
   );

@@ -69,7 +69,15 @@ services:
         - pnpm-lock.yaml
         - pnpm-workspace.yaml
     buildCommand: npm install -g pnpm@12.16.1 && pnpm install --frozen-lockfile --filter admin... && pnpm --filter admin build
-    staticPublishPath: apps/admin/dist
+    staticPublishPath: apps/admin/dist/client
+    headers:
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
     envVars:
       - key: NODE_VERSION
         value: "^22.18.0"

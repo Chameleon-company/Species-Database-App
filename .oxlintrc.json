@@ -17,7 +17,8 @@
     "apps/field-legacy",
     "apps/android/android",
     "tests",
-    "packages/shared/src/database.ts"
+    "packages/shared/src/database.ts",
+    "apps/admin/src/routeTree.gen.ts"
   ],
   "rules": {
     "constructor-super": "error",

@@ -1,6 +1,5 @@
-import { createCn } from "cn/config";
+import { createCn } from "cn/engine";
+import tables from "#lib/cn-tables";
 
 /** Class merger that also knows the theme's custom font sizes from globals.css. */
-export const cn = createCn({
-  extend: { theme: { text: ["label", "compact", "title"] } },
-});
+export const cn = createCn(tables);

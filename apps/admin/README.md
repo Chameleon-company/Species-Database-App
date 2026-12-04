@@ -17,8 +17,9 @@ General users and field users have no access to it.
 
 | Part | Choice |
 | --- | --- |
-| UI | React 19, TypeScript, Vite |
+| Framework | TanStack Start in SPA mode, with React 19, TypeScript and Vite |
 | Components | shadcn/ui (Radix, `new-york` style) from the `@sda/ui` workspace package |
+| Routing | TanStack Router, the router of Start, pinned exactly because `blockUnsaved` depends on its history |
 | Styling | Tailwind CSS v4 with the theme tokens in `packages/ui/src/styles/globals.css` |
 | Forms | TanStack Form |
 | Server data | TanStack Query |
@@ -36,16 +37,23 @@ General users and field users have no access to it.
 
 ```text
 src/
-├── main.tsx                 entry: providers, router, toaster
-├── index.css                font and the shared @sda/ui theme
+├── router.tsx               router options
+├── routes/                  one file for each route, with the auth guards
+├── routeTree.gen.ts         generated from routes/
 ├── app/
-│   ├── App.tsx              routes
+│   ├── Document.tsx         the HTML page
+│   ├── BrowserPage.tsx      what renders in the browser only, with the language
+│   ├── ShellSkeleton.tsx    the skeleton in the built page
+│   ├── sessionScript.ts     hides that skeleton when nobody is signed in
+│   ├── Root.tsx             the page and the toast region
+│   ├── PageFailed.tsx       error page with a retry for a failed chunk
+│   ├── hashPath.ts          the path in an old hash link
 │   ├── queryClient.ts       TanStack Query defaults
-│   └── layout/              auth guards, sidebar, top bar, logout
+│   └── layout/              sidebar, top bar, logout
 ├── shared/
 │   ├── api/                 adminFetch, session, requestJson and ApiError
-│   ├── form/                useAppForm and the shadcn-bound text field
-│   └── ui/                  Page, SearchField, ConfirmDialog, LoadError,
+│   ├── form/                useAppForm, the shadcn-bound text field and the unsaved prompt
+│   └── ui/                  Page, page skeleton, SearchField, ConfirmDialog, LoadError,
 │                            FileDropzone, LanguageSwitch, table texts
 ├── features/
 │   ├── home/                dashboard with the species table
@@ -72,6 +80,41 @@ The CLI writes the component into `packages/ui/src/components`.
 After that, change its `import { cn } from "cn"` line to `import { cn } from "#lib/utils"`.
 Then run `pnpm format` from the repository root, so Oxfmt formats the new file.
 The `cn` in `#lib/utils` knows the theme's custom font sizes.
+`packages/ui/cn.config.mjs` names the same sizes as `packages/ui/src/styles/globals.css`.
+After a change to them, or after an upgrade of `cn`, run `pnpm --filter @sda/ui gen:cn`.
+The script regenerates `packages/ui/src/lib/cn-tables.ts`.
+
+## Pages and chunks
+
+Each page is its own JavaScript chunk.
+To add a page, add a file to `src/routes`.
+`src/routes/$.tsx` takes every path with no page and opens the home page, as the old admin did.
+The file name sets the path, and the files in `src/routes/_admin` need a session.
+The dev server and the build write `src/routeTree.gen.ts` from these files.
+Commit that file and never edit it by hand.
+CI fails when it is out of date.
+The sign-in page loads no layout, no TanStack Query and no toasts.
+Put every page that uses a query in `src/routes/_admin`.
+Only `AdminLayout` provides TanStack Query.
+
+The build renders `src/app/Document.tsx` into `dist/client/index.html`, and the app has no HTML file.
+The hosts serve `dist/client`.
+The build also writes `dist/server`, which nothing serves.
+The page shows a skeleton before React starts.
+Everything else renders inside `ClientOnly`, because the session and the language are in `localStorage`.
+The skeleton must run no hook, because the build renders it without the language provider.
+The build renders the page at `/admin-login`, so the page preloads the sign-in chunks only.
+`sessionScript` is an inline script. It runs before the first paint and hides the skeleton when no session exists.
+The hosts send no Content-Security-Policy today.
+Start adds inline scripts too, so a policy with `script-src 'self'` needs their hashes.
+A chunk that fails to load reloads the page once, because a new deploy replaces the chunks.
+`lazyRouteComponent` of TanStack Router does that reload.
+`src/router.test.ts` checks that function.
+`build.test.ts` checks that the build gives each page its own chunk.
+If the load fails again, the page shows a retry.
+The retry reloads the page.
+
+The old hash links, such as `/#/species/5`, redirect to the path URL.
 
 ## Local environment
 
@@ -92,4 +135,6 @@ pnpm run dev:admin
 ## Deployment
 
 `render.yaml` in the repository root defines the admin build.
+It sends `no-cache` for the path `/index.html`.
+Render does not document whether a header for `/index.html` covers a deep link such as `/species/5`.
 See the Deployment section of the root `README.md`.

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "@tanstack/react-router";
 import { FileUp, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@sda/ui/components/button";
@@ -72,7 +72,9 @@ export default function SpeciesListPage() {
       cell: ({ row }) => (
         <div className="flex items-center gap-1">
           <Button asChild variant="link" size="sm" className="h-auto px-1 text-primary">
-            <Link to={`/species/${row.original.species_id}`}>{t("edit")}</Link>
+            <Link to="/species/$id" params={{ id: String(row.original.species_id) }}>
+              {t("edit")}
+            </Link>
           </Button>
           <Button
             variant="link"

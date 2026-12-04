@@ -252,5 +252,8 @@
   "appShortName": "Fini",
   "updateReady": "A new version is ready.",
   "update": "Update",
-  "noResultsFound": "No results found"
+  "noResultsFound": "No results found",
+  "leaveWithoutSaving": "Leave without saving?",
+  "changesNotSaved": "Your changes are not saved.",
+  "leave": "Leave"
 }

@@ -252,5 +252,8 @@
   "appShortName": "Fini",
   "updateReady": "Versaun foun prontu ona.",
   "update": "Atualiza",
-  "noResultsFound": "La hetan rezultadu"
+  "noResultsFound": "La hetan rezultadu",
+  "leaveWithoutSaving": "Sai la rai?",
+  "changesNotSaved": "Ita-nia mudansa sira seidauk rai.",
+  "leave": "Sai"
 }
