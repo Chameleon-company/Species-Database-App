@@ -247,5 +247,10 @@
   "accountMenu": "Account menu",
   "openMenu": "Open menu",
   "clearSearch": "Clear search",
-  "notifications": "Notifications"
+  "notifications": "Notifications",
+  "appName": "Fini Species Database",
+  "appShortName": "Fini",
+  "updateReady": "A new version is ready.",
+  "update": "Update",
+  "noResultsFound": "No results found"
 }

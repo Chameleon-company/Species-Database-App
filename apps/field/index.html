@@ -3,29 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#2d6a0a" />
     <link rel="icon" href="data:," />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <title>Fini Species Database</title>
-    <style>
-      body {
-        margin: 0;
-        padding: 16px;
-        font-family: system-ui, sans-serif;
-        line-height: 1.5;
-        color: #1b2a1b;
-        background: #f7faf5;
-      }
-      h1,
-      p {
-        margin: 0;
-      }
-      h1 {
-        font-size: 1.5rem;
-        line-height: 1.25;
-      }
-    </style>
   </head>
-  <body>
-    <div id="app"></div>
+  <body class="bg-background p-4 text-foreground">
+    <div id="app" tabindex="-1" class="outline-none"></div>
+    <div id="update" role="status" aria-atomic="false"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

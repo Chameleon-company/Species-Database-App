@@ -322,8 +322,11 @@ Local URLs:
 The field app in `apps/field` is the Preact rebuild of the field app.
 Production and the Android app still use `apps/field-legacy`.
 `render.yaml` does not deploy `apps/field`.
+The styles are Tailwind CSS v4, with the theme in `apps/field/src/index.css`.
 The `apps/field` build fails when its first load is over 50 KiB gzip.
 The budget is in `apps/field/vite.config.ts`.
+The production build also makes the app installable and registers a service worker.
+`apps/field/PWA.md` describes both.
 
 ## Static Field-User Frontend
 

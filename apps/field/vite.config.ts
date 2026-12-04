@@ -2,8 +2,11 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import preact from "@preact/preset-vite";
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, loadEnv, type Plugin } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
 import { firstLoadBudget } from "./first-load-budget.ts";
+import { pwaOptions } from "./pwa.ts";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const litertWasmDirectory = fileURLToPath(
@@ -109,9 +112,15 @@ export default defineConfig(({ mode }) => {
     define: {
       __AI_CONFIDENCE_THRESHOLD__: JSON.stringify(confidenceThreshold),
     },
-    plugins: [preact(), litertRuntime(), firstLoadBudget({ maxGzipKiB: 50 })],
+    plugins: [
+      preact(),
+      tailwindcss(),
+      VitePWA(pwaOptions),
+      litertRuntime(),
+      firstLoadBudget({ maxGzipKiB: 50 }),
+    ],
     build: {
-      target: "chrome71",
+      target: "chrome111",
     },
     server: {
       host: "127.0.0.1",

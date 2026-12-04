@@ -17,5 +17,11 @@
     "strict": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["vite.config.ts", "first-load-budget.ts", "first-load-budget.test.ts"]
+  "include": [
+    "vite.config.ts",
+    "first-load-budget.ts",
+    "first-load-budget.test.ts",
+    "pwa.ts",
+    "pwa.test.ts"
+  ]
 }
