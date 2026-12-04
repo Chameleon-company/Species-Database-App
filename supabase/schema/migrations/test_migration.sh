@@ -9,13 +9,13 @@
 #   macOS:  brew install postgresql@16
 #   Ubuntu: sudo apt install postgresql
 #
-# Usage: bash services/flask-api/migrations/test_migration.sh
+# Usage: bash supabase/schema/migrations/test_migration.sh
 # =============================================================================
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-MIG="$REPO/services/flask-api/migrations"
-SNAPSHOT="$REPO/services/flask-api/TableSchema.sql"
+MIG="$REPO/supabase/schema/migrations"
+SNAPSHOT="$REPO/supabase/schema/TableSchema.sql"
 WORK=$(mktemp -d /tmp/sda-mig.XXXXXX) || { echo "!! FAIL: mktemp"; exit 1; }
 DB=sda_mig_test
 SNAPDB=sda_snapshot_test

@@ -4,7 +4,7 @@ Every change to the SDA database schema goes in this folder, as a numbered SQL f
 
 ## Why this exists
 
-Schema changes used to live entirely in `services/flask-api/TableSchema.sql`, partly as `CREATE TABLE` statements and partly as commented-out `ALTER TABLE` lines somebody had to spot and run by hand. Nothing recorded which changes had reached which database.
+Schema changes used to live entirely in `supabase/schema/TableSchema.sql`, partly as `CREATE TABLE` statements and partly as commented-out `ALTER TABLE` lines somebody had to spot and run by hand. Nothing recorded which changes had reached which database.
 
 That failed in production.
 Three columns were in the schema file and the application code but not in the live database.
@@ -37,7 +37,7 @@ NNN_short_description.rollback.sql     -- matching rollback
 Run the harness before you apply a migration anywhere:
 
 ```bash
-bash services/flask-api/migrations/test_migration.sh
+bash supabase/schema/migrations/test_migration.sh
 ```
 
 It needs local PostgreSQL server binaries (`brew install postgresql@16`, or `apt install postgresql`).

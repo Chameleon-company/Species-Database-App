@@ -181,7 +181,7 @@ The local database keeps its data until the next `pnpm supabase db reset`.
 `pnpm run dev` runs `supabase start`, which uses `supabase/config.toml`.
 On the first start, and on each `pnpm supabase db reset`, the CLI loads these files in this order:
 
-1. `services/flask-api/TableSchema.sql`, the full schema with RLS on every table
+1. `supabase/schema/TableSchema.sql`, the full schema with RLS on every table
 2. `supabase/seed.sql`, the 22 species in English and Tetum, 4 sample photos of Toona ciliata and the `admin` user
 
 The CLI also creates the public Storage buckets `species_images`, `media` and `species_videos`.
@@ -209,7 +209,7 @@ Run it after a change to `TableSchema.sql` or `supabase/seed.sql`.
 It deletes every local change, such as uploaded photos and edited species.
 
 `supabase/migrations/` stays empty.
-`TableSchema.sql` and `services/flask-api/migrations/` stay the only schema source.
+`TableSchema.sql` and `supabase/schema/migrations/` stay the only schema source.
 
 ## Common Commands
 
@@ -393,9 +393,9 @@ Endpoint-by-endpoint documentation, including which endpoints require an admin s
 
 ## Database Schema Changes
 
-`services/flask-api/TableSchema.sql` is a **snapshot of the full intended schema**, and it's how you create a new database from scratch. It is not a change history, and it can't tell you what state an existing database is in.
+`supabase/schema/TableSchema.sql` is a **snapshot of the full intended schema**, and it's how you create a new database from scratch. It is not a change history, and it can't tell you what state an existing database is in.
 
-Changes to an existing database go in `services/flask-api/migrations/` as numbered SQL files, each with a matching rollback. Read [`services/flask-api/migrations/README.md`](services/flask-api/migrations/README.md) before adding one.
+Changes to an existing database go in `supabase/schema/migrations/` as numbered SQL files, each with a matching rollback. Read [`supabase/schema/migrations/README.md`](supabase/schema/migrations/README.md) before adding one.
 
 Two rules matter most:
 
@@ -408,7 +408,7 @@ Then run `pnpm gen:types` and commit `packages/shared/src/database.ts` and `apps
 Verify a migration against a throwaway local database before it goes near Supabase:
 
 ```bash
-bash services/flask-api/migrations/test_migration.sh
+bash supabase/schema/migrations/test_migration.sh
 ```
 
 It builds a throwaway PostgreSQL cluster from `TableSchema.sql` and rolls every migration back to the baseline.
@@ -419,7 +419,7 @@ It also checks that `TableSchema.sql` and the migration chain build the same sch
 It needs local PostgreSQL server binaries.
 It uses the newest installed version.
 It never reads `.env` and never connects to Supabase.
-`services/flask-api/migrations/README.md` lists every step.
+`supabase/schema/migrations/README.md` lists every step.
 
 ## Backend Tests
 

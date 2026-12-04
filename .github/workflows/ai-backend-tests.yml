@@ -7,12 +7,14 @@ on:
     paths:
       - "ml/training/**"
       - "services/flask-api/**"
+      - "supabase/schema/**"
       - ".github/workflows/ai-backend-tests.yml"
   pull_request:
     branches: ["master"]
     paths:
       - "ml/training/**"
       - "services/flask-api/**"
+      - "supabase/schema/**"
       - ".github/workflows/ai-backend-tests.yml"
 
 jobs:
@@ -60,4 +62,4 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run migration harness
-        run: bash services/flask-api/migrations/test_migration.sh
+        run: bash supabase/schema/migrations/test_migration.sh

@@ -1,6 +1,6 @@
 -- Full schema snapshot. Run it in the Supabase SQL editor to build a new database.
 -- It needs the Supabase roles anon, authenticated and service_role.
--- services/flask-api/migrations/test_migration.sh creates those roles to load it into plain PostgreSQL.
+-- supabase/schema/migrations/test_migration.sh creates those roles to load it into plain PostgreSQL.
 
 --users for admin login
 CREATE TABLE IF NOT EXISTS public.users (
@@ -51,9 +51,9 @@ CREATE TABLE IF NOT EXISTS public.species_tet (
 );
 
 -- NOTE: species_en.definition / species_tet.definition are added to EXISTING
--- databases by services/flask-api/migrations/001_add_definition_and_storage_version.sql.
+-- databases by supabase/schema/migrations/001_add_definition_and_storage_version.sql.
 -- This file is the full-schema snapshot for creating a database from scratch;
--- it is not a change history. See services/flask-api/migrations/README.md.
+-- it is not a change history. See supabase/schema/migrations/README.md.
 
 --changelog used for incremental sync to devices. Triggers at the end of this
 --file write the species and media rows. API code must not insert them.
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS public.media (
 );
 
 -- NOTE: media.storage_version is added to EXISTING databases by
--- services/flask-api/migrations/001_add_definition_and_storage_version.sql.
+-- supabase/schema/migrations/001_add_definition_and_storage_version.sql.
 
 --active admin login sessions
 CREATE TABLE IF NOT EXISTS public.admin_sessions (
@@ -144,7 +144,7 @@ CREATE TABLE IF NOT EXISTS public.admin_session_audit (
 -- Backup of the species_tet rows that migration 003 changed. The 003 rollback
 -- reads it. merged_into holds the partner id of each merged orphan.
 -- Existing databases get this from
--- services/flask-api/migrations/003_merge_orphan_tetum_rows.sql.
+-- supabase/schema/migrations/003_merge_orphan_tetum_rows.sql.
 CREATE TABLE IF NOT EXISTS public.species_tet_s07_backup (
     LIKE public.species_tet,
     merged_into INT,
@@ -154,7 +154,7 @@ ALTER TABLE public.species_tet_s07_backup ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.species_tet_s07_backup FROM anon, authenticated;
 
 -- Row level security and client-role access. Existing databases get this from
--- services/flask-api/migrations/002_enable_rls_and_revoke_client_roles.sql.
+-- supabase/schema/migrations/002_enable_rls_and_revoke_client_roles.sql.
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.species_en ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.species_tet ENABLE ROW LEVEL SECURITY;
@@ -177,7 +177,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
 
 -- Sync triggers: every change to species or media writes a changelog row, so
 -- phones get it whatever made the change. Existing databases get this from
--- services/flask-api/migrations/004_changelog_triggers.sql.
+-- supabase/schema/migrations/004_changelog_triggers.sql.
 CREATE OR REPLACE FUNCTION public.record_sync_change()
 RETURNS trigger
 LANGUAGE plpgsql
