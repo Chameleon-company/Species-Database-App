@@ -292,6 +292,18 @@ async function requireMediaChange(db: Pick<Db, "select">, since: number) {
   }
 }
 
+/** Throws unless the `media_sync_change` trigger of migration 004 exists and is enabled. */
+async function requireMediaTrigger(db: Pick<Db, "execute">) {
+  const found = await db.execute(
+    sql`select 1 from pg_trigger where tgrelid = 'public.media'::regclass and tgname = 'media_sync_change' and tgenabled <> 'D'`,
+  );
+  if (found.length === 0) {
+    throw new Error(
+      "The dev database has no media change trigger. Apply migration 004 to it, then run the copy again. Nothing was copied.",
+    );
+  }
+}
+
 /**
  * Replaces the 3 tables with `next` in one transaction, which blocks other writers. Throws, and
  * changes no row, when the tables do not hold `saved` or the database triggers log no media change.
@@ -332,8 +344,15 @@ async function fetchBundle(): Promise<Rows> {
   return parseBundle(await response.json());
 }
 
-/** Copies the files, saves the current rows, then replaces them. Writes no row when none differs. */
-export async function copy(db: Pick<Db, "select" | "transaction">, target: StorageTarget) {
+/**
+ * Checks for the media change trigger, copies the files, saves the current rows, then replaces them.
+ * Writes no row when none differs.
+ */
+export async function copy(
+  db: Pick<Db, "execute" | "select" | "transaction">,
+  target: StorageTarget,
+) {
+  await requireMediaTrigger(db);
   const rows = await fetchBundle();
   const next = rewriteRows(rows, target.origin);
 

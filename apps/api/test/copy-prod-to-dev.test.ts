@@ -385,6 +385,16 @@ describe("copy and replaceRows", () => {
       expect(await latest(tx)).toEqual(version);
     }));
 
+  it("stops before it reads production when the media change trigger is off", () =>
+    rolledBack(async (tx) => {
+      await tx.execute(sql`alter table public.media disable trigger media_sync_change`);
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+
+      await expect(run(tx)).rejects.toThrow("no media change trigger");
+      expect(fetch).not.toHaveBeenCalled();
+    }));
+
   it("saves and writes nothing on a second run", () =>
     rolledBack(async (tx) => {
       const { saves } = stubNetwork();
