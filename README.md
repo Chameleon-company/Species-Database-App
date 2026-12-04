@@ -546,7 +546,8 @@ Set it up in this order:
 
 To undo a copy, download the save that the workflow log names from dev Storage.
 The undo also needs migration 004.
-Its triggers log the restored rows, so devices load the full data again.
+Its triggers log the restored rows.
+Devices then load the full data again.
 Without them, no device learns about the undo.
 Open the SQL editor of the dev project.
 Put the content of the save between the two `$save$` marks in this script.
@@ -554,7 +555,7 @@ Then run it:
 
 ```sql
 begin;
-lock table public.species_en, public.species_tet, public.media, public.changelog in share row exclusive mode;
+lock table public.changelog, public.species_en, public.species_tet, public.media in share row exclusive mode;
 create temp table saved on commit drop as select $save$ PASTE HERE $save$::jsonb as rows;
 delete from public.species_en;
 insert into public.species_en select r.* from saved, jsonb_populate_recordset(null::public.species_en, rows->'species_en') r;

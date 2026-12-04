@@ -435,8 +435,12 @@ check_004() {
     # These two writes are committed, because the check needs two real sessions.
     pg -d "$DB" -c "BEGIN" -c "UPDATE species_en SET habitat = 'first writer' WHERE species_id = 1" \
         -c "SELECT pg_sleep(3)" -c "COMMIT" >"$WORK/writer.log" 2>&1 &
-    local writer=$!
-    sleep 1
+    local writer=$! tries=0
+    until [ "$(pgq -d "$DB" -c "SELECT count(*) FROM pg_locks WHERE relation = 'public.changelog'::regclass AND mode = 'ExclusiveLock' AND granted;")" = "1" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -le 100 ] || fail "the first writer never took the changelog lock"
+        sleep 0.1
+    done
     pg -d "$DB" -c "UPDATE species_en SET habitat = 'second writer' WHERE species_id = 2" \
         || fail "the second writer failed"
     wait "$writer" || { cat "$WORK/writer.log"; fail "the first writer failed"; }

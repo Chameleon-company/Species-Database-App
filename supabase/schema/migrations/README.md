@@ -211,12 +211,19 @@ Steps:
 1. Run the 004 file in the SQL editor.
 2. Check that this query returns 6:
    `select count(*) from pg_trigger where not tgisinternal and tgname like '%\_sync\_%';`
-3. Note the highest changelog version:
-   `select max(version) from public.changelog;`
-4. Change one species field in the admin.
-5. Run the query in step 3 again.
-   The version must be higher.
-6. Deploy the API from this branch.
+3. Run these lines in the SQL editor, one at a time.
+   The old API logs no edit made there, and the last line undoes the edit.
+
+   ```sql
+   begin;
+   select max(version) from public.changelog;
+   update public.species_en set habitat = coalesce(habitat, '') || ' ' where species_id = (select min(species_id) from public.species_en);
+   select max(version) from public.changelog;
+   rollback;
+   ```
+
+4. The second version must be higher than the first.
+5. Deploy the API from this branch.
 
 What changes for phones:
 
@@ -233,10 +240,11 @@ Write no changelog rows from application code after 004.
 A script that must force a full bundle needs no extra row, because every media change already does that.
 
 Each logged change locks the changelog until its transaction ends.
-Two transactions that each write more than one row can deadlock, for example when they update two species in opposite order.
-Flask writes each row in its own transaction, which is safe.
-Code that writes several rows in one transaction must lock the changelog first, as `writeTransaction` in `apps/api/src/db.ts` does:
-`LOCK TABLE public.changelog IN EXCLUSIVE MODE;`
+Two transactions that each write more than one row can deadlock.
+An example is two transactions that update two species in opposite order.
+Code that writes several rows in one transaction must lock the changelog before any row, as `writeTransaction` in `apps/api/src/db.ts` does.
+A one-row write can still deadlock with such a transaction when both change the same row.
+PostgreSQL then cancels one of the two, and that write fails with an error.
 
 To roll back, deploy the API that writes the changelog first, then run the 004 rollback.
 The changelog rows stay.

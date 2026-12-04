@@ -28,7 +28,7 @@ const FIELD_CONFIG: Record<SpeciesTextField, SpeciesFieldConfig> = {
 /**
  * Every species text field, in form order. A text column missing from `FIELD_CONFIG` fails the
  * build. Fields with `requiredKey` are required in both languages. `maxLength` matches the column
- * size in services/flask-api/TableSchema.sql, which is the same for species_en and species_tet.
+ * size in supabase/schema/TableSchema.sql, which is the same for species_en and species_tet.
  */
 export const SPECIES_FIELDS: readonly SpeciesField[] = (
   Object.keys(FIELD_CONFIG) as SpeciesTextField[]
