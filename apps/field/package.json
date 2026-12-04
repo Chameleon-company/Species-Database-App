@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@litertjs/core": "2.6.0",
     "@sda/i18n": "workspace:*",
     "@sda/shared": "workspace:*",
     "preact": "^11.2.0",

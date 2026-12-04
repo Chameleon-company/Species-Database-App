@@ -2,7 +2,9 @@
 
 Flask API for the Rai Matak Species Guide. Base URL in local development is `http://localhost:5000`.
 
-The new Hono API in `apps/api` serves `/api/health` and `/health` so far, at `http://127.0.0.1:3000` in local development.
+The new Hono API in `apps/api` runs at `http://127.0.0.1:3000` in local development.
+It serves `/api/health` and `/health`.
+It also serves the [read routes](#read-routes-on-the-hono-api) and the [write routes](#write-routes-on-the-hono-api).
 Every other route is on Flask only.
 
 This document describes the API as it stands on the `backend` branch, which is `master` plus the six features listed under [Recent additions](#recent-additions).
@@ -51,7 +53,7 @@ The **Auth** column below means:
 | GET | `/api/species/<species_id>` | Admin | Single species record |
 | POST | `/species` | Admin | Create a species |
 | PUT | `/api/species/<species_id>` | Admin | Update a species |
-| DELETE | `/api/species/<species_id>` | Admin | Delete a species. Deletes the Tetum row, then the English row. Media rows follow by cascade |
+| DELETE | `/api/species/<species_id>` | Admin | Delete a species. Deletes the Tetum row, then the English row. Media rows follow only when the database has the foreign key of `TableSchema.sql` |
 | PUT | `/api/species/<species_id>/english` | Admin | Update the English record only |
 | PUT | `/api/species/<species_id>/tetum` | Admin | Update the Tetum record only |
 | POST | `/upload-species` | Admin | Bulk upload species from a spreadsheet. Each row goes into `species_en`, then into `species_tet` with the same `species_id`. Stops at the first failing row, keeps the rows before it, and returns HTTP 500 with `error`, `rows_inserted` and `english_only` (English rows that could not be removed) |
@@ -202,6 +204,190 @@ GET /api/species/search 200 0.04s
 ```
 
 ---
+
+## Read routes on the Hono API
+
+`apps/api` serves these routes.
+Flask serves them too, and the admin and the field apps call Flask.
+
+| Method | Path | Auth |
+|---|---|---|
+| GET | `/api/bundle` | Public |
+| GET | `/api/species/changes` | Public |
+| GET | `/api/species/incremental` | Public |
+| GET | `/upload-media` | Admin |
+
+For the same database, each answer is the same as the Flask answer, with these differences:
+
+- `/api/bundle` and `/upload-media` return every row.
+  Flask stops at the PostgREST row limit (`db.max_rows`) and sends no error.
+  The local stack has a limit of 1000.
+  With 1001 species, Flask returns 1000.
+  On 2026-11-30 the public production bundle had 27 species in each language and 113 media rows.
+  The limit of the hosted project was not checked.
+- `/api/bundle` and `/api/species/incremental` read one snapshot.
+  A write during a request cannot mix old and new rows.
+- A database error is `500` with `{"error": "internal server error", "type": "APIError"}`.
+  The log has the cause.
+  Flask puts the database message in `error`.
+- `since_version` takes ASCII digits only.
+  Flask also takes other Unicode digits.
+  A value outside the `integer` range is `500` on both.
+  More than 4300 digits is `400` on Flask and `500` here.
+  Behind gunicorn, gunicorn refuses a request line that is too long, with its own text.
+- The row order of `/api/species/incremental` is the database planner's choice on both.
+  The two can order the same rows differently.
+  The field app stores each row by its id.
+- `POST /upload-media` is not on the Hono API, which answers `405`.
+- `405` carries an `Allow` header.
+  Flask sends none.
+- A path that starts with `//` is `404`.
+  Flask answers the route.
+- A path with `//` inside, such as `/api//bundle`, is `404`.
+  Flask redirects with `308` to the path with one slash.
+- CORS allows the exact origins in `CORS_ORIGINS`.
+  It ignores case and treats every entry as text.
+  Flask reads an entry with regex characters, such as `*`, as a pattern.
+  Every answer carries `Vary: Origin`.
+  A request with no `Origin` gets no other CORS header.
+- A preflight from an allowed origin is `204` with the full list of methods and headers.
+  Flask answers `200` for a route.
+  For an unknown path, Flask answers `404`, and this API answers `204` to an allowed origin.
+  Any other preflight on an unknown path is `404` on both.
+
+`/api/bundle` has no cache.
+Each call reads every row in one transaction, on one of the 5 pool connections.
+`/health` uses the same pool.
+
+Two more points for a client of these routes:
+
+- The `400` text of `/api/species/incremental` is `sicne_version required`, with the typo.
+  A client can match it.
+- A valid Flask admin token does not work here, because the Hono API checks no session.
+  It answers `401` with `invalid token`.
+
+Every admin route on the Hono API goes through `requireAdmin` in `apps/api/src/require-admin.ts`.
+It refuses each request with `401`, and the error is `missing admin token` or `invalid token`.
+No token opens it.
+
+## Write routes on the Hono API
+
+`apps/api` serves these routes.
+Flask serves them too, and the admin calls Flask.
+
+| Method | Path | Auth |
+|---|---|---|
+| POST | `/species` | Admin |
+| PUT | `/api/species/<species_id>` | Admin |
+| DELETE | `/api/species/<species_id>` | Admin |
+| POST | `/upload-media/file` | Admin |
+| PUT | `/upload-media/<media_id>` | Admin |
+| DELETE | `/upload-media/<media_id>` | Admin |
+
+The other write routes of Flask are not on the Hono API.
+
+Each route goes through `requireAdmin` before it reads a body.
+A write uses one transaction.
+It first locks `changelog` in `EXCLUSIVE` mode, as the changelog trigger of SDA-A12 (PR 280, migration 004) does.
+Writes run one at a time, also a write that changes nothing.
+A write that waits more than 10 seconds for the lock is `500` and stores nothing.
+A write that waits holds one of the 5 pool connections that the reads and `/health` share.
+A trigger never waits for a row lock of another write from this API.
+A write that Flask or the dashboard runs takes the row lock first.
+One side of such a pair can end with a deadlock error.
+The Hono API then answers `500` and stores nothing.
+The API writes no changelog rows.
+The API does not check that the database has that trigger.
+Without it, a phone does not see a change that this API makes.
+Send no traffic to these routes before the database has it.
+
+### Storage for uploads
+
+The upload sends the file to Supabase Storage at `SUPABASE_URL` with `SUPABASE_KEY`.
+`SUPABASE_PUBLIC_URL` builds the stored links and defaults to `SUPABASE_URL`.
+The key goes to that host only, and a redirect is an error.
+An upload ends after 60 seconds and a removal after 10.
+The server starts without these variables, and then the upload answers `503`.
+A value that is not valid, also of `SUPABASE_PUBLIC_URL`, does the same.
+The log says so when the server starts.
+
+### How a file is checked
+
+- A request over 50 MB plus 64 KB is refused before the whole body is in memory, with `413`.
+  A smaller request is held in memory until it is stored.
+- One upload runs at a time, and the next one waits.
+  A request that waits is not read.
+- A file over 10 MB for an image, or 50 MB for a video, is `413`.
+- The type comes from the content, never from the name, and must match `media_type`.
+- An image of more than 40 million pixels is `413`.
+- PNG needs every chunk up to IEND whole, with its checksum.
+- JPEG needs a frame header in its segments.
+- GIF needs a first frame.
+- WEBP needs every chunk and frame whole.
+- No pixel is decoded.
+- The stored name is random, in the folder of the species name.
+- When the row cannot be written, the stored file is removed.
+  When the result of the commit is not known, it stays if a row has its link.
+
+A file that differs from the Flask check:
+
+| File | Flask | Hono API |
+|---|---|---|
+| Another format that Pillow reads, such as PPM, TGA, PCX, DDS or ICNS | `415` | `400` |
+| A damaged JPEG whose broken part is not in a segment the check reads | `400` | accepted |
+| A damaged animated WEBP with a wrong frame header | accepted | `400` |
+| A damaged WEBP whose flags or sizes are wrong | `400` | accepted |
+
+BMP, TIFF, ICO, JPEG 2000, PSD and AVIF images are `415` on both.
+
+### Differences from Flask
+
+- A body that is not a JSON object, or has another `Content-Type`, is `400` with `missing Json body`.
+  Flask answers `400`, `415` or `500`.
+  `missing JSON body` is the text for `/upload-media/<media_id>`.
+- `POST /species` with a missing field is `400` with the field names.
+  Flask answers `500`.
+  `definition` and `definition_tetum` are optional on both.
+- A field that is not text, and a `null` in a mandatory field, is `400`.
+  Flask writes the value or answers `500`.
+- `PUT /api/species/<species_id>` checks both languages before it writes.
+  Flask writes English first, then answers `400` without Tetum.
+- A species that does not exist is `404` on `PUT` and `DELETE`.
+  A species without a Tetum row is `404` on `PUT`, and nothing is written.
+  Flask answers `200` for both.
+- `DELETE /api/species/<species_id>` removes the media rows, the Tetum row and the English row in one transaction.
+  Flask removes the two species rows, and the database must remove the media rows by a cascade.
+  A database without the foreign key of `TableSchema.sql` keeps the media rows then.
+  Stored files stay on both.
+- `PUT /upload-media/<media_id>` on an id that does not exist is always `404`.
+  Flask answers `200` when the body has no link.
+- `media_type` must be `image` or `video`.
+  A `null` or wrong value is `400`.
+- `storage_version` rises when the sent link differs from the stored link.
+  Flask raises it for every body that has `download_link`.
+- `species_name` has no wildcards.
+  `%`, `_` and `*` match themselves, and a name that matches nothing is `400`.
+- The folder of a stored file has no empty part when the species name has no safe characters.
+  Flask puts an empty folder in `path` and stores the file in `Photos/`.
+- A Unicode surrogate without its pair is `400` in a text field.
+- A species text that is too long is `400`.
+  A NUL character is `400` in every text field.
+  An id outside the `integer` range is `404`.
+  Flask answers `500` with the database message.
+- A new scientific name in `PUT /api/species/<species_id>` also goes to the media rows of the species.
+  Flask keeps the old name there, and the admin then cannot edit those rows.
+- A species name that another species has, without case, is `409` on `POST`, and on `PUT` when the name changes.
+  Flask compares with case on `POST`, and stores the name twice on `PUT`.
+- A mandatory field with only spaces is `400` on `POST`.
+  Flask stores it.
+- An empty or blank English scientific name is `400` on `PUT`.
+  Flask stores it, and both store any other blank field there.
+- `PUT /upload-media/<media_id>` stores the name that the species has.
+  Flask stores the text of the request, which can differ in case.
+- A multipart body that ends before its Content-Length is not stored.
+  Flask stores it when the form was whole.
+- A chunked body over the request limit is `413` with `the file is too large`.
+  Flask reads it and answers with the limit of the media type.
 
 ## Recent additions
 

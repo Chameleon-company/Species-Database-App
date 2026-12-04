@@ -1,0 +1,49 @@
+# SDA-W04: copy the production species, media rows and media files to the dev
+# Supabase project. It only reads public production URLs. README.md,
+# "Copy production data to dev", says how to run it and how to undo it.
+#
+# The "dev" environment holds the three secrets. Its deployment branch rule must
+# allow only master. The "if" below is no protection. A branch can edit it.
+
+name: Copy Production to Dev
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: copy-prod-to-dev
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter api...
+
+      - name: Check the target, then copy production to dev
+        env:
+          DEV_SUPABASE_URL: ${{ secrets.DEV_SUPABASE_URL }}
+          DEV_SUPABASE_KEY: ${{ secrets.DEV_SUPABASE_KEY }}
+          DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
+        run: pnpm copy:prod-to-dev
