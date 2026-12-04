@@ -220,7 +220,10 @@ Steps:
 
 What changes for phones:
 
-- Deleting a species that has media makes them load the full bundle, because the media rows go with it.
+- Deleting a species that has media makes them load the full bundle, where `media` has a foreign key to `species_en`.
+  The cascade deletes the media rows, and each media change asks for the full bundle.
+  Production has no such key.
+  There the media rows stay, and nothing is logged for them.
 - A bulk import writes one row for each record.
   More than 20 changed species still ask for the full bundle.
 - A save that changes nothing no longer raises the version.
@@ -228,6 +231,12 @@ What changes for phones:
 
 Write no changelog rows from application code after 004.
 A script that must force a full bundle needs no extra row, because every media change already does that.
+
+Each logged change locks the changelog until its transaction ends.
+Two transactions that each write more than one row can deadlock, for example when they update two species in opposite order.
+Flask writes each row in its own transaction, which is safe.
+Code that writes several rows in one transaction must lock the changelog first, as `writeTransaction` in `apps/api/src/db.ts` does:
+`LOCK TABLE public.changelog IN EXCLUSIVE MODE;`
 
 To roll back, deploy the API that writes the changelog first, then run the 004 rollback.
 The changelog rows stay.
