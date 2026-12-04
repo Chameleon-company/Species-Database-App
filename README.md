@@ -297,6 +297,10 @@ pnpm run dev:api
 
 The Hono API reads `DATABASE_URL` from the root `.env`, and prints the database host when it starts.
 It queries Postgres with Drizzle over postgres.js.
+It reads `CORS_ORIGINS` from the same file for the origins that browsers may call it from.
+The Hono API serves the [read routes](docs/backend/API.md#read-routes-on-the-hono-api) and the [write routes](docs/backend/API.md#write-routes-on-the-hono-api) in `docs/backend/API.md`.
+For file uploads it reads `SUPABASE_URL`, `SUPABASE_KEY` and `SUPABASE_PUBLIC_URL`.
+It starts without them, and then only the upload answers with an error.
 `pnpm gen:types` writes its schema to `apps/api/src/db/schema.ts`.
 Do not edit that file by hand.
 On a hosted project, `DATABASE_URL` is the Supavisor session pooler on port 5432 as the `postgres` role.
@@ -459,10 +463,13 @@ Their values live only in the Render dashboard, never in git.
 Every other value in `render.yaml` is public.
 
 The Hono API runs as the `species-database-hono-api` service.
-It reads only `DATABASE_URL`, which is also `sync: false` and lives only in the Render dashboard.
+It reads `DATABASE_URL`, which is also `sync: false` and lives only in the Render dashboard.
+It also reads `CORS_ORIGINS`, and for file uploads `SUPABASE_URL`, `SUPABASE_KEY` and `SUPABASE_PUBLIC_URL`.
+`render.yaml` sets none of them for this service.
+Then no browser origin is allowed, and the upload route answers `503`.
 No traffic goes to it yet.
 The admin and the field app still call the Flask API.
-Keep the admin origin first in `CORS_ORIGINS`, because the API links to the first origin.
+Keep the admin origin first in `CORS_ORIGINS`, because the Flask API links to the first origin.
 `https://localhost` in `CORS_ORIGINS` is the origin of the Capacitor Android app.
 `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` must hold the same OAuth client ID.
 

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./db/schema.ts";
@@ -50,3 +51,16 @@ export function createDb(url: string) {
 }
 
 export type Db = ReturnType<typeof createDb>["db"];
+
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * Runs `write` in one transaction that holds the changelog lock from its start. The changelog
+ * triggers take the same lock in the same mode after each row change. Every write to species or
+ * media goes through here, so no two of them wait for each other's rows.
+ */
+export const writeTransaction = <T>(db: Db, write: (tx: Tx) => Promise<T>) =>
+  db.transaction(async (tx) => {
+    await tx.execute(sql`lock table ${schema.changelog} in exclusive mode`);
+    return write(tx);
+  });
