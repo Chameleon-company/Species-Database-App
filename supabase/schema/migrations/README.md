@@ -4,7 +4,7 @@ Every change to the SDA database schema goes in this folder, as a numbered SQL f
 
 ## Why this exists
 
-Schema changes used to live entirely in `services/flask-api/TableSchema.sql`, partly as `CREATE TABLE` statements and partly as commented-out `ALTER TABLE` lines somebody had to spot and run by hand. Nothing recorded which changes had reached which database.
+Schema changes used to live entirely in `supabase/schema/TableSchema.sql`, partly as `CREATE TABLE` statements and partly as commented-out `ALTER TABLE` lines somebody had to spot and run by hand. Nothing recorded which changes had reached which database.
 
 That failed in production.
 Three columns were in the schema file and the application code but not in the live database.
@@ -37,7 +37,7 @@ NNN_short_description.rollback.sql     -- matching rollback
 Run the harness before you apply a migration anywhere:
 
 ```bash
-bash services/flask-api/migrations/test_migration.sh
+bash supabase/schema/migrations/test_migration.sh
 ```
 
 It needs local PostgreSQL server binaries (`brew install postgresql@16`, or `apt install postgresql`).
@@ -192,6 +192,72 @@ To roll back anyway, first delete that pair from `species_tet_s07_backup`, so th
 It is in `TableSchema.sql` for that reason.
 Drop it with a later migration once the owner no longer needs the rollback.
 
+## Applying 004
+
+004 adds triggers that write the changelog.
+Every change to `species_en`, `species_tet` or `media` then reaches phones, including an edit in the dashboard or by a script.
+
+Apply 003 first.
+Apply 004 before you deploy the API that stops writing the changelog.
+In the other order, a change made in between never reaches phones.
+While the old API runs, it adds its own changelog row as well.
+The extra row only causes an extra sync.
+
+The shared dev database needs 004 too.
+Until it has it, `Copy Production to Dev` stops and leaves the dev rows as they were.
+
+Steps:
+
+1. Run the 004 file in the SQL editor.
+2. Check that this query returns 6:
+   `select count(*) from pg_trigger where not tgisinternal and tgname like '%\_sync\_%';`
+3. Run this block in the SQL editor in one run.
+   It edits one species, which only the triggers log.
+   It then raises an error, which undoes the edit and shows both versions.
+
+   ```sql
+   do $$
+   declare
+       before integer;
+       after integer;
+   begin
+       select max(version) into before from public.changelog;
+       update public.species_en set habitat = case when habitat = 'x' then 'y' else 'x' end
+       where species_id = (select min(species_id) from public.species_en);
+       select max(version) into after from public.changelog;
+       raise exception 'Rolled back. Version before: %, after: %', before, after;
+   end $$;
+   ```
+
+4. The version after must be higher than the version before.
+5. Deploy the API from this branch.
+
+What changes for phones:
+
+- Deleting a species that has media makes them load the full bundle, where `media` has a foreign key to `species_en`.
+  The cascade deletes the media rows, and each media change asks for the full bundle.
+  Production has no such key.
+  There the media rows stay, and nothing is logged for them.
+- A bulk import writes one row for each record.
+  More than 20 changed species still ask for the full bundle.
+- A save that changes nothing no longer raises the version.
+- Changes to users no longer raise the version.
+
+Write no changelog rows from application code after 004.
+A script that must force a full bundle needs no extra row, because every media change already does that.
+
+Each logged change locks the changelog until its transaction ends.
+Two transactions that each write more than one row can deadlock.
+An example is two transactions that update two species in opposite order.
+Code that writes several rows in one transaction must lock the changelog before any row, as `writeTransaction` in `apps/api/src/db.ts` does.
+A one-row write can still deadlock with such a transaction when both change the same row.
+The dev copy and its undo lock whole tables before the changelog.
+They can deadlock with a transaction that locks the changelog first.
+PostgreSQL then cancels one of the two, and that write fails with an error.
+
+To roll back, deploy the API that writes the changelog first, then run the 004 rollback.
+The changelog rows stay.
+
 ## Migration log
 
 | # | Description | Applied to dev | Applied to shared/prod |
@@ -199,6 +265,7 @@ Drop it with a later migration once the owner no longer needs the rollback.
 | 001 | Add `species_en.definition`, `species_tet.definition`, `media.storage_version` | 2026-11-13, in the rebuild from `TableSchema.sql` | 2026-11-12 |
 | 002 | Enable RLS on every public table and revoke `anon` and `authenticated` access in `public` | 2026-11-14 | not yet |
 | 003 | Merge the orphan `species_tet` rows and require an English row for each Tetum row | 2026-11-14. Dev rolled back an earlier draft of 003 first | not yet |
+| 004 | Record species and media changes in `changelog` with triggers | not yet | not yet |
 
 Snapshot matches with prod, newest last.
 Add a line each time you match `TableSchema.sql` to prod again.

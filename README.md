@@ -181,7 +181,7 @@ The local database keeps its data until the next `pnpm supabase db reset`.
 `pnpm run dev` runs `supabase start`, which uses `supabase/config.toml`.
 On the first start, and on each `pnpm supabase db reset`, the CLI loads these files in this order:
 
-1. `services/flask-api/TableSchema.sql`, the full schema with RLS on every table
+1. `supabase/schema/TableSchema.sql`, the full schema with RLS on every table
 2. `supabase/seed.sql`, the 22 species in English and Tetum, 4 sample photos of Toona ciliata and the `admin` user
 
 The CLI also creates the public Storage buckets `species_images`, `media` and `species_videos`.
@@ -209,7 +209,7 @@ Run it after a change to `TableSchema.sql` or `supabase/seed.sql`.
 It deletes every local change, such as uploaded photos and edited species.
 
 `supabase/migrations/` stays empty.
-`TableSchema.sql` and `services/flask-api/migrations/` stay the only schema source.
+`TableSchema.sql` and `supabase/schema/migrations/` stay the only schema source.
 
 ## Common Commands
 
@@ -404,9 +404,9 @@ Endpoint-by-endpoint documentation, including which endpoints require an admin s
 
 ## Database Schema Changes
 
-`services/flask-api/TableSchema.sql` is a **snapshot of the full intended schema**, and it's how you create a new database from scratch. It is not a change history, and it can't tell you what state an existing database is in.
+`supabase/schema/TableSchema.sql` is a **snapshot of the full intended schema**, and it's how you create a new database from scratch. It is not a change history, and it can't tell you what state an existing database is in.
 
-Changes to an existing database go in `services/flask-api/migrations/` as numbered SQL files, each with a matching rollback. Read [`services/flask-api/migrations/README.md`](services/flask-api/migrations/README.md) before adding one.
+Changes to an existing database go in `supabase/schema/migrations/` as numbered SQL files, each with a matching rollback. Read [`supabase/schema/migrations/README.md`](supabase/schema/migrations/README.md) before adding one.
 
 Two rules matter most:
 
@@ -419,7 +419,7 @@ Then run `pnpm gen:types` and commit `packages/shared/src/database.ts` and `apps
 Verify a migration against a throwaway local database before it goes near Supabase:
 
 ```bash
-bash services/flask-api/migrations/test_migration.sh
+bash supabase/schema/migrations/test_migration.sh
 ```
 
 It builds a throwaway PostgreSQL cluster from `TableSchema.sql` and rolls every migration back to the baseline.
@@ -430,7 +430,7 @@ It also checks that `TableSchema.sql` and the migration chain build the same sch
 It needs local PostgreSQL server binaries.
 It uses the newest installed version.
 It never reads `.env` and never connects to Supabase.
-`services/flask-api/migrations/README.md` lists every step.
+`supabase/schema/migrations/README.md` lists every step.
 
 ## Backend Tests
 
@@ -511,8 +511,11 @@ The workflow runs `pnpm copy:prod-to-dev`, which does these steps:
 
 It never reads or writes users, sessions, analytics or audit rows.
 It never writes to production.
-It adds one changelog row.
+The dev database needs migration 004.
+Its triggers log each row that the copy deletes or adds.
 Each device that uses dev then loads the full data at its next sync.
+The workflow writes no changelog row itself.
+Without the triggers, the run stops and leaves the dev rows as they were.
 A run with no new production data changes nothing.
 If a run fails, the dev rows stay as they were.
 Files that the run already copied stay in dev Storage.
@@ -549,6 +552,10 @@ Set it up in this order:
 | `DEV_DATABASE_URL` | The session pooler URL of the dev project, with no query |
 
 To undo a copy, download the save that the workflow log names from dev Storage.
+The undo also needs migration 004.
+Its triggers log the restored rows.
+Devices then load the full data again.
+Without them, no device learns about the undo.
 Open the SQL editor of the dev project.
 Put the content of the save between the two `$save$` marks in this script.
 Then run it:
@@ -564,8 +571,6 @@ insert into public.media select r.* from saved, jsonb_populate_recordset(null::p
 select setval(pg_get_serial_sequence('public.species_en', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_en', 'species_id')))) from public.species_en;
 select setval(pg_get_serial_sequence('public.species_tet', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_tet', 'species_id')))) from public.species_tet;
 select setval(pg_get_serial_sequence('public.media', 'media_id'), greatest(max(media_id), pg_sequence_last_value(pg_get_serial_sequence('public.media', 'media_id')))) from public.media;
-insert into public.changelog (version, entity_type, operation)
-  select coalesce(max(version), 1) + 1, 'media', 'UPDATE' from public.changelog;
 commit;
 ```
 

@@ -7,12 +7,14 @@ on:
     paths:
       - "ml/training/**"
       - "services/flask-api/**"
+      - "supabase/schema/**"
       - ".github/workflows/ai-backend-tests.yml"
   pull_request:
     branches: ["master"]
     paths:
       - "ml/training/**"
       - "services/flask-api/**"
+      - "supabase/schema/**"
       - ".github/workflows/ai-backend-tests.yml"
 
 permissions:
@@ -67,4 +69,4 @@ jobs:
           persist-credentials: false
 
       - name: Run migration harness
-        run: bash services/flask-api/migrations/test_migration.sh
+        run: bash supabase/schema/migrations/test_migration.sh

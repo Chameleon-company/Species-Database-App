@@ -5,8 +5,6 @@ on:
   pull_request:
     branches: ["master"]
     paths:
-      - "services/flask-api/TableSchema.sql"
-      - "services/flask-api/migrations/**"
       - "supabase/**"
       - "packages/shared/src/database.ts"
       - "scripts/gen-database-types.mjs"

@@ -7,7 +7,7 @@ project_id = "species-database-app"
 major_version = 17
 
 [db.seed]
-sql_paths = ["../services/flask-api/TableSchema.sql", "./seed.sql"]
+sql_paths = ["./schema/TableSchema.sql", "./seed.sql"]
 
 [storage.buckets.species_images]
 public = true
