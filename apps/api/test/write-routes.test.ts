@@ -158,27 +158,27 @@ describe("every admin write route", () => {
     },
   );
 
-  it.each(jsonRoutes)(
-    "%s %s stops reading a chunked body past 1 MB and answers 413",
-    async (method, path) => {
-      const app = createApp({ db: untouchable, guardAdmin: (_, next) => next() });
-      let sent = 0;
-      const chunk = new Uint8Array(64 * 1024).fill(0x20);
-      const body = new ReadableStream({
-        pull(controller) {
-          sent += chunk.byteLength;
-          controller.enqueue(chunk);
-        },
-      });
-      const init = { method, body, duplex: "half", headers: json } as RequestInit;
-      const res = await app.request(path, init);
-      expect([res.status, await res.json()]).toEqual([
-        413,
-        { error: "the JSON body is too large" },
-      ]);
-      expect(sent).toBeLessThan(2 * MB);
-    },
-  );
+  it.each(
+    jsonRoutes.flatMap(([method, path]) => [
+      [method, path, "no Content-Length", {}],
+      [method, path, "a Content-Length of 100", { "Content-Length": "100" }],
+    ]),
+  )("%s %s stops reading past 1 MB with %s and answers 413", async (method, path, _, length) => {
+    const app = createApp({ db: untouchable, guardAdmin: (_, next) => next() });
+    let sent = 0;
+    const chunk = new Uint8Array(64 * 1024).fill(0x20);
+    const body = new ReadableStream({
+      pull(controller) {
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    const headers = { ...json, ...length };
+    const init = { method, body, duplex: "half", headers } as RequestInit;
+    const res = await app.request(path, init);
+    expect([res.status, await res.json()]).toEqual([413, { error: "the JSON body is too large" }]);
+    expect(sent).toBeLessThan(2 * MB);
+  });
 
   it.each([
     ["no Content-Length", {}],
