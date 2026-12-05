@@ -22,8 +22,9 @@ engineStrict: true
 auditConfig:
   ignoreGhsas:
     - GHSA-fc5q-39xc-vjpf
-    # tar 7 in @capacitor/cli, which unpacks only the templates inside its own package.
-    # The fixes need tar 8, and @capacitor/cli 9.1.0 still asks for ^7.5.3.
+    # tar 7 in @capacitor/cli 8.4.3, the only package that uses tar here.
+    # It unpacks only the templates inside its own package.
+    # These fixes need tar 8. The latest @capacitor/cli, 9.1.0, still asks for tar ^7.5.3.
     - GHSA-25mm-r35j-6hgm
     - GHSA-3wwj-8j6r-q339
     - GHSA-4pf9-5fpx-xmr6
