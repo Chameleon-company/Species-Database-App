@@ -41,7 +41,7 @@ CORS(
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
-# Used for the Admin Dashboard link and the /api/health reachability check.
+# Used for the Admin Dashboard link and the /api/admin/health reachability check.
 FRONTEND_URL = cors_origins[0] if cors_origins else None
 INCREMENTAL_SYNC_LIMIT = 20
 CHANGELOG_PAGE = 1000
@@ -248,7 +248,7 @@ def admin_health_check():
     """
     Checks each core table by running a lightweight query against it, plus
     whether the React frontend dev server is actually reachable.
-    Used by the index.html status dashboard to show what's working / broken.
+    Admin only. No screen reads it yet; an admin status panel can use it later.
     """
     admin_id, err = get_admin_user(supabase)
     if err:
@@ -1342,9 +1342,9 @@ def search_species():
 
 @app.get("/health")
 def basic_health_check():
-    #master added /api/health for the status dashboard while this branch was away.
-    #that one walks every table, this is just a liveness ping. keeping both, but
-    #they cannot share a function name or flask refuses to register the second one.
+    #liveness ping used by Render and by the status page on /. it checks the
+    #database. /api/health is a plain "ok" for the Hono contract, and the
+    #per-table status is at /api/admin/health (admin only).
     try:
         supabase.table("species_en") \
             .select("species_id") \
