@@ -3,7 +3,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { allowOrigins } from "./cors.ts";
 import type { Db } from "./db.ts";
 import { media, species_en } from "./db/schema.ts";
-import { failure, readObject, send } from "./json.ts";
+import { failure, send, withObject } from "./json.ts";
 import { deleteMedia, updateMedia } from "./media.ts";
 import { requireAdmin } from "./require-admin.ts";
 import { createSpecies, deleteSpecies, updateSpecies } from "./species.ts";
@@ -107,18 +107,13 @@ export function createApp({
     c.json(await db.select().from(media).orderBy(desc(media.media_id))),
   );
 
-  app.post("/species", guardAdmin, async (c) => {
-    const body = await readObject(c);
-    return send(c, body ? await createSpecies(db, body) : failure(400, "missing Json body"));
-  });
+  app.post("/species", guardAdmin, async (c) =>
+    send(c, await withObject(c, "missing Json body", (body) => createSpecies(db, body))),
+  );
 
-  app.put(SPECIES, guardAdmin, async (c) => {
-    const body = await readObject(c);
-    return send(
-      c,
-      body ? await updateSpecies(db, idOf(c), body) : failure(400, "missing Json body"),
-    );
-  });
+  app.put(SPECIES, guardAdmin, async (c) =>
+    send(c, await withObject(c, "missing Json body", (body) => updateSpecies(db, idOf(c), body))),
+  );
 
   app.delete(SPECIES, guardAdmin, async (c) => send(c, await deleteSpecies(db, idOf(c))));
 
@@ -131,10 +126,9 @@ export function createApp({
     ),
   );
 
-  app.put(MEDIA, guardAdmin, async (c) => {
-    const body = await readObject(c);
-    return send(c, body ? await updateMedia(db, idOf(c), body) : failure(400, "missing JSON body"));
-  });
+  app.put(MEDIA, guardAdmin, async (c) =>
+    send(c, await withObject(c, "missing JSON body", (body) => updateMedia(db, idOf(c), body))),
+  );
 
   app.delete(MEDIA, guardAdmin, async (c) => send(c, await deleteMedia(db, idOf(c))));
 

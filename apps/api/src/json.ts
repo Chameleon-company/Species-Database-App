@@ -11,19 +11,62 @@ export const failure = (status: ContentfulStatusCode, error: string): Reply => (
 
 export const send = (c: Context, { status, body }: Reply) => c.json(body, status);
 
-const JSON_TYPE = /^application\/([^;\s]+\+)?json\s*(;|$)/i;
+/**
+ * The body of `request`, cut off past `max` bytes. `over()` is true when Content-Length is above
+ * `max`, and once `stream` has passed `max`. `stream` then errors, and it is `null` for a request
+ * with no body.
+ */
+export function capBody(request: Request, max: number) {
+  let size = Number(request.headers.get("Content-Length") ?? 0);
+  const over = () => size > max;
+  if (over()) return { stream: null, over };
+  size = 0;
+  const stream =
+    request.body?.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          size += chunk.byteLength;
+          if (over()) controller.error(new Error("the body is too large"));
+          else controller.enqueue(chunk);
+        },
+      }),
+    ) ?? null;
+  return { stream, over };
+}
 
-/** The JSON object in the request body, or `null` for any other body and for an empty object. */
-export async function readObject(c: Context): Promise<Record<string, unknown> | null> {
-  if (!JSON_TYPE.test(c.req.header("Content-Type") ?? "")) return null;
+const JSON_TYPE = /^application\/([^;\s]+\+)?json\s*(;|$)/i;
+const MAX_JSON_BYTES = 1024 * 1024;
+const JSON_TOO_LARGE = failure(413, "the JSON body is too large");
+
+type Read = { object: Record<string, unknown> } | { refusal: Reply };
+
+async function readObject(request: Request, missing: Reply): Promise<Read> {
+  if (!JSON_TYPE.test(request.headers.get("Content-Type") ?? "")) return { refusal: missing };
+  const body = capBody(request, MAX_JSON_BYTES);
+  if (body.over()) return { refusal: JSON_TOO_LARGE };
   try {
-    const bytes = await c.req.arrayBuffer();
-    const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    const isObject = typeof body === "object" && body !== null && !Array.isArray(body);
-    return isObject && Object.keys(body).length > 0 ? (body as Record<string, unknown>) : null;
+    const bytes = await new Response(body.stream).arrayBuffer();
+    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const isObject = typeof value === "object" && value !== null && !Array.isArray(value);
+    return isObject && Object.keys(value).length > 0
+      ? { object: value as Record<string, unknown> }
+      : { refusal: missing };
   } catch {
-    return null;
+    return { refusal: body.over() ? JSON_TOO_LARGE : missing };
   }
+}
+
+/**
+ * Answers with `use` of the JSON object in the request body. A body over 1 MB is `413`. Any other
+ * body, and an empty object, is `400` with the text `missing`.
+ */
+export async function withObject(
+  c: Context,
+  missing: string,
+  use: (object: Record<string, unknown>) => Promise<Reply>,
+): Promise<Reply> {
+  const read = await readObject(c.req.raw, failure(400, missing));
+  return "refusal" in read ? read.refusal : use(read.object);
 }
 
 /** True for a string that PostgreSQL text can hold without a change. */
