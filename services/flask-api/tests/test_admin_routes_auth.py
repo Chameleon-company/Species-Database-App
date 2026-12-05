@@ -39,7 +39,7 @@ ADMIN_ROUTES = [
 
     # admin session audit log
     ("get", "/api/admin/session-audit", None),
-    
+
     # per-table health status (moved from /api/health in SDA-S04)
     ("get", "/api/admin/health", None),
 
@@ -114,6 +114,7 @@ class TestPublicHealthStaysSimple(unittest.TestCase):
         resp = FLASK_APP.test_client().get("/api/health")
         self.assertNotIn(b"users", resp.data)
         self.assertNotIn(b"admin_sessions", resp.data)
-    
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
