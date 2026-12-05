@@ -438,7 +438,7 @@ check_004() {
     local writer=$! tries=0
     until [ "$(pgq -d "$DB" -c "SELECT count(*) FROM pg_locks WHERE relation = 'public.changelog'::regclass AND mode = 'ExclusiveLock' AND granted;")" = "1" ]; do
         tries=$((tries + 1))
-        [ "$tries" -le 100 ] || fail "the first writer never took the changelog lock"
+        [ "$tries" -le 100 ] || { cat "$WORK/writer.log"; kill "$writer"; fail "the first writer never took the changelog lock"; }
         sleep 0.1
     done
     pg -d "$DB" -c "UPDATE species_en SET habitat = 'second writer' WHERE species_id = 2" \

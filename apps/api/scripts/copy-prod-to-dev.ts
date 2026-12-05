@@ -313,7 +313,7 @@ async function requireMediaTrigger(db: Pick<Db, "execute">) {
 export async function replaceRows(db: Pick<Db, "transaction">, next: Rows, saved: Rows) {
   await db.transaction(async (tx) => {
     await tx.execute(
-      sql`lock table ${changelog}, ${species_en}, ${species_tet}, ${media} in share row exclusive mode`,
+      sql`lock table ${species_en}, ${species_tet}, ${media}, ${changelog} in share row exclusive mode`,
     );
     if (!isDeepStrictEqual(await readRows(tx), saved)) {
       throw new Error("The dev rows changed after the save. Run the copy again.");

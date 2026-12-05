@@ -555,7 +555,7 @@ Then run it:
 
 ```sql
 begin;
-lock table public.changelog, public.species_en, public.species_tet, public.media in share row exclusive mode;
+lock table public.species_en, public.species_tet, public.media, public.changelog in share row exclusive mode;
 create temp table saved on commit drop as select $save$ PASTE HERE $save$::jsonb as rows;
 delete from public.species_en;
 insert into public.species_en select r.* from saved, jsonb_populate_recordset(null::public.species_en, rows->'species_en') r;

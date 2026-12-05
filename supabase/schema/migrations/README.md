@@ -211,18 +211,25 @@ Steps:
 1. Run the 004 file in the SQL editor.
 2. Check that this query returns 6:
    `select count(*) from pg_trigger where not tgisinternal and tgname like '%\_sync\_%';`
-3. Run these lines in the SQL editor, one at a time.
-   The old API logs no edit made there, and the last line undoes the edit.
+3. Run this block in the SQL editor in one run.
+   It edits one species, which only the triggers log.
+   It then raises an error, which undoes the edit and shows both versions.
 
    ```sql
-   begin;
-   select max(version) from public.changelog;
-   update public.species_en set habitat = coalesce(habitat, '') || ' ' where species_id = (select min(species_id) from public.species_en);
-   select max(version) from public.changelog;
-   rollback;
+   do $$
+   declare
+       before integer;
+       after integer;
+   begin
+       select max(version) into before from public.changelog;
+       update public.species_en set habitat = case when habitat = 'x' then 'y' else 'x' end
+       where species_id = (select min(species_id) from public.species_en);
+       select max(version) into after from public.changelog;
+       raise exception 'Rolled back. Version before: %, after: %', before, after;
+   end $$;
    ```
 
-4. The second version must be higher than the first.
+4. The version after must be higher than the version before.
 5. Deploy the API from this branch.
 
 What changes for phones:
@@ -244,6 +251,8 @@ Two transactions that each write more than one row can deadlock.
 An example is two transactions that update two species in opposite order.
 Code that writes several rows in one transaction must lock the changelog before any row, as `writeTransaction` in `apps/api/src/db.ts` does.
 A one-row write can still deadlock with such a transaction when both change the same row.
+The dev copy and its undo lock whole tables before the changelog.
+They can deadlock with a transaction that locks the changelog first.
 PostgreSQL then cancels one of the two, and that write fails with an error.
 
 To roll back, deploy the API that writes the changelog first, then run the 004 rollback.
