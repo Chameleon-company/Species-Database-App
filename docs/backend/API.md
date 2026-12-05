@@ -345,8 +345,10 @@ BMP, TIFF, ICO, JPEG 2000, PSD and AVIF images are `415` on both.
 - A body that is not a JSON object, or has another `Content-Type`, is `400` with `missing Json body`.
   Flask answers `400`, `415` or `500`.
   `missing JSON body` is the text for `/upload-media/<media_id>`.
-- A JSON body over 1 MB is `413` with `the JSON body is too large`.
-  The API stops reading at 1 MB, also when the body has no Content-Length.
+- A body sent as JSON that is over 1 MB is `413` with `the JSON body is too large`.
+  This comes before the `400` above, so a large array or broken JSON is also `413`.
+  A larger Content-Length is refused before the API reads the body.
+  Without Content-Length, the API stops reading once the body passes 1 MB.
   Flask reads a body of any size.
 - `POST /species` with a missing field is `400` with the field names.
   Flask answers `500`.

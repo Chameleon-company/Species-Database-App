@@ -172,16 +172,23 @@ describe("every admin write route", () => {
       });
       const init = { method, body, duplex: "half", headers: json } as RequestInit;
       const res = await app.request(path, init);
-      expect(res.status).toBe(413);
+      expect([res.status, await res.json()]).toEqual([
+        413,
+        { error: "the JSON body is too large" },
+      ]);
       expect(sent).toBeLessThan(2 * MB);
     },
   );
 
-  it("reads a JSON body of exactly 1 MB", async () => {
+  it.each([
+    ["no Content-Length", {}],
+    ["its Content-Length", { "Content-Length": String(MB) }],
+  ])("reads a JSON body of exactly 1 MB with %s", async (_, length) => {
     const app = createApp({ db: untouchable, guardAdmin: (_, next) => next() });
     const text = '{"common_name":1}';
     const body = text + " ".repeat(MB - text.length);
-    const res = await app.request("/species", { method: "POST", body, headers: json });
+    const headers = { ...json, ...length };
+    const res = await app.request("/species", { method: "POST", body, headers });
     expect(res.status).toBe(400);
     expect(await res.json()).not.toEqual({ error: "missing Json body" });
   });

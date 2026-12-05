@@ -13,8 +13,8 @@ export const send = (c: Context, { status, body }: Reply) => c.json(body, status
 
 /**
  * The body of `request`, cut off past `max` bytes. `over()` is true when Content-Length is above
- * `max`, and once `stream` has passed `max`. `stream` then errors, and it is `null` for a request
- * with no body.
+ * `max`, and once `stream` has passed `max`. `stream` then errors. `stream` is `null` when `over()`
+ * is already true, and for a request with no body. Check `over()` first.
  */
 export function capBody(request: Request, max: number) {
   let size = Number(request.headers.get("Content-Length") ?? 0);
