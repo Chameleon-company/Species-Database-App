@@ -52,7 +52,7 @@ valid, unexpired, unrevoked admin session token in the `Authorization` header.
 | GET | `/api/species/incremental` | app.py | Field app | Offline sync |
 | GET | `/api/species/<id>/videos` | media.py | Field app | Shows germination videos to field users |
 | POST | `/api/auth/login` | auth_authz.py | Field users | Login has to work without a session |
-| GET | `/api/auth/user-state` | auth_authz.py | Field app | Checks whether an account is still active |
+| GET | `/api/species/search` | app.py | Anyone | Frontend species search, not built yet (team lead decision) |
 | POST | `/api/auth/admin-login` | auth_authz.py | Admin (before login) | Login has to work without a session |
 | POST | `/api/auth/google-admin` | auth_authz.py | Admin (before login) | Google sign-in |
 | POST | `/api/auth/admin-refresh` | auth_authz.py | Admin | Uses the refresh token, not the access token |
@@ -62,4 +62,4 @@ valid, unexpired, unrevoked admin session token in the `Authorization` header.
 
 | Method | Route | File | Current state | Question |
 |---|---|---|---|---|
-| GET | `/api/species/search` | app.py | No check | No app in the repo calls it. Asked in the SDA stream whether the admin or the field app uses it. Left unchanged until someone confirms, so the field app cannot break offline. |
+| GET | `/api/auth/user-state` | auth_authz.py | No check | Known gap in `docs/backend/API.md`: it takes `user_id` from the query string with no check, so any caller can read the `role` and `is_active` of any user. The field app uses it to check whether an account is still active, so it needs a fix that keeps offline sign-in working. |
