@@ -309,10 +309,10 @@
             }
 
             try {
-                const res = await fetch("/api/health");
+                const res = await fetch("/health");
                 const data = await res.json();
 
-                const ok = res.ok && data.status === "ok";
+                const ok = res.ok && data.status === "healthy";
                 const overallClass = ok ? "overall-ok" : "overall-degraded";
                 const overallLabel = ok ? "All Systems Operational" : "Issues Detected";
 
@@ -324,7 +324,7 @@
             } catch (err) {
                 container.innerHTML = `
                     <div class="loading-text" style="color:#b42318;">
-                        Could not reach /api/health &mdash; is the backend running?
+                        Could not reach /health &mdash; is the backend running?
                     </div>
                 `;
             }
