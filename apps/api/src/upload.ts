@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { writeTransaction, type Db } from "./db.ts";
 import { media, species_en } from "./db/schema.ts";
-import { failure, isText, type Reply } from "./json.ts";
+import { capBody, failure, isText, type Reply } from "./json.ts";
 import { findSpecies } from "./media.ts";
 import type { Storage } from "./storage.ts";
 import {
@@ -46,23 +46,14 @@ export function createQueue() {
 
 /** The form in the request body, or the refusal. It stops at `MAX_BODY_BYTES`, whatever Content-Length says. */
 async function readForm(request: Request): Promise<FormData | Reply> {
-  if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY_BYTES) return TOO_LARGE;
-  if (!request.body) return REQUIRED;
-  let size = 0;
-  const counted = request.body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        size += chunk.byteLength;
-        if (size > MAX_BODY_BYTES) controller.error(new Error("the body is too large"));
-        else controller.enqueue(chunk);
-      },
-    }),
-  );
+  const body = capBody(request, MAX_BODY_BYTES);
+  if (body.over()) return TOO_LARGE;
+  if (!body.stream) return REQUIRED;
   const headers = { "Content-Type": request.headers.get("Content-Type") ?? "" };
   try {
-    return await new Response(counted, { headers }).formData();
+    return await new Response(body.stream, { headers }).formData();
   } catch {
-    return size > MAX_BODY_BYTES ? TOO_LARGE : REQUIRED;
+    return body.over() ? TOO_LARGE : REQUIRED;
   }
 }
 
