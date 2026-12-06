@@ -12,7 +12,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 const BASE_URL = process.env.CONTRACT_BASE_URL?.replace(/\/+$/, "");
 if (!BASE_URL) {
-  throw new Error("Set CONTRACT_BASE_URL, for example http://localhost:5000 (Flask) or http://localhost:3000 (Hono).");
+  throw new Error(
+    "Set CONTRACT_BASE_URL, for example http://localhost:5000 (Flask) or http://localhost:3000 (Hono).",
+  );
 }
 
 type Json = Record<string, unknown>;
@@ -81,7 +83,10 @@ function expectRows(rows: unknown, fields: Record<string, Kind>, where: string) 
   (rows as Json[]).forEach((row, i) => {
     expect(Object.keys(row).sort(), `${where}[${i}] fields`).toEqual(Object.keys(fields).sort());
     for (const [name, kind] of Object.entries(fields)) {
-      expect(fits(row[name], kind), `${where}[${i}].${name} should be ${kind}, got ${JSON.stringify(row[name])}`).toBe(true);
+      expect(
+        fits(row[name], kind),
+        `${where}[${i}].${name} should be ${kind}, got ${JSON.stringify(row[name])}`,
+      ).toBe(true);
     }
   });
 }
@@ -99,12 +104,17 @@ describe("GET /api/bundle", () => {
   it("returns exactly version, species_en, species_tet and media", async () => {
     const body = await json("/api/bundle", 200);
     expect(sortedKeys(body)).toEqual(["media", "species_en", "species_tet", "version"]);
-    expect(Number.isInteger(body.version) && (body.version as number) >= 1, "version is a whole number, 1 or more").toBe(true);
+    expect(
+      Number.isInteger(body.version) && (body.version as number) >= 1,
+      "version is a whole number, 1 or more",
+    ).toBe(true);
   });
 
   it("covers every species_en and species_tet row field by field", async () => {
     const body = await json("/api/bundle", 200);
-    expect((body.species_en as Json[]).length, "the local seed data has species").toBeGreaterThan(0);
+    expect((body.species_en as Json[]).length, "the local seed data has species").toBeGreaterThan(
+      0,
+    );
     expectRows(body.species_en, SPECIES_FIELDS, "species_en");
     expectRows(body.species_tet, SPECIES_FIELDS, "species_tet");
   });
@@ -117,8 +127,10 @@ describe("GET /api/bundle", () => {
   it("only links Tetum rows and media to English species that exist", async () => {
     const body = await json("/api/bundle", 200);
     const english = new Set((body.species_en as Json[]).map((row) => row.species_id));
-    for (const row of body.species_tet as Json[]) expect(english.has(row.species_id), `species_tet ${String(row.species_id)}`).toBe(true);
-    for (const row of body.media as Json[]) expect(english.has(row.species_id), `media ${String(row.media_id)}`).toBe(true);
+    for (const row of body.species_tet as Json[])
+      expect(english.has(row.species_id), `species_tet ${String(row.species_id)}`).toBe(true);
+    for (const row of body.media as Json[])
+      expect(english.has(row.species_id), `media ${String(row.media_id)}`).toBe(true);
   });
 });
 
@@ -128,7 +140,9 @@ describe("GET /api/species/changes", () => {
   });
 
   it("refuses a since_version that is not a number", async () => {
-    expect(await json("/api/species/changes?since_version=abc", 400)).toEqual({ error: "since_version required" });
+    expect(await json("/api/species/changes?since_version=abc", 400)).toEqual({
+      error: "since_version required",
+    });
   });
 
   it("says a client at the newest version is up to date", async () => {
@@ -153,7 +167,12 @@ describe("GET /api/species/changes", () => {
       expect(["media_changed", "too_many_changes", "bulk_change"]).toContain(body.reason);
       expect(body.force_bundle).toBe(true);
     } else {
-      expect(sortedKeys(body)).toEqual(["change_count", "force_bundle", "latest_version", "up_to_date"]);
+      expect(sortedKeys(body)).toEqual([
+        "change_count",
+        "force_bundle",
+        "latest_version",
+        "up_to_date",
+      ]);
       expect(Number.isInteger(body.change_count)).toBe(true);
     }
   });
@@ -162,11 +181,15 @@ describe("GET /api/species/changes", () => {
 describe("GET /api/species/incremental", () => {
   // "sicne" is Flask's spelling. The field app may match on it, so Hono keeps it.
   it("refuses a missing since_version, with Flask's exact error text", async () => {
-    expect(await json("/api/species/incremental", 400)).toEqual({ error: "sicne_version required" });
+    expect(await json("/api/species/incremental", 400)).toEqual({
+      error: "sicne_version required",
+    });
   });
 
   it("refuses a since_version that is not a number", async () => {
-    expect(await json("/api/species/incremental?since_version=abc", 400)).toEqual({ error: "sicne_version required" });
+    expect(await json("/api/species/incremental?since_version=abc", 400)).toEqual({
+      error: "sicne_version required",
+    });
   });
 
   it("sends nothing to a client at the newest version", async () => {
@@ -187,7 +210,12 @@ describe("GET /api/species/incremental", () => {
       expect(body.latest_version).toBe(0);
       return;
     }
-    expect(sortedKeys(body)).toEqual(["deleted_species_ids", "latest_version", "species_en", "species_tet"]);
+    expect(sortedKeys(body)).toEqual([
+      "deleted_species_ids",
+      "latest_version",
+      "species_en",
+      "species_tet",
+    ]);
     expectRows(body.species_en, SPECIES_FIELDS, "species_en");
     expectRows(body.species_tet, SPECIES_FIELDS, "species_tet");
     const deleted = body.deleted_species_ids as number[];
