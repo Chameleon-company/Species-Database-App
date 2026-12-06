@@ -74,6 +74,22 @@ describe("extractPageImage", () => {
     expect(extractPageImage(html)).toBe(image);
   });
 
+  it.each(["<meta ", '<meta property="og:image" ', '<meta content="x" ', "<meta> "])(
+    "reads 1 MB of %j in under a second",
+    (unit) => {
+      const started = performance.now();
+      extractPageImage(unit.repeat(Math.ceil((1024 * 1024) / unit.length)));
+      expect(performance.now() - started).toBeLessThan(1000);
+    },
+  );
+
+  it("skips a tag over 2 KB", () => {
+    const long = `<meta property="og:image" content="/long.jpg" data-x="${"x".repeat(2048)}">`;
+    expect(extractPageImage(`${long}<meta property="og:image" content="/short.jpg">`)).toBe(
+      "/short.jpg",
+    );
+  });
+
   it("finds nothing in a page without the tags", () => {
     expect(extractPageImage('<img src="/a.jpg">')).toBeNull();
   });

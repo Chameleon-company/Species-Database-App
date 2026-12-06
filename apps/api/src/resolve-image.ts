@@ -71,21 +71,50 @@ const hostOf = (url: URL) => url.hostname.replace(/^\[(.*)\]$/, "$1");
 
 const isWebUrl = (url: URL) => url.protocol === "http:" || url.protocol === "https:";
 
-const PAGE_IMAGE_PATTERNS = [
-  /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
-  /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
-  /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
-  /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
-];
+const MAX_TAG_LENGTH = 2048;
+
+/** The `<meta ...>` tags of `html` up to 2 KB long, without `<` and `>`, in O(n) time. */
+function metaTags(html: string) {
+  const tags: string[] = [];
+  const opening = /<meta/gi;
+  let close = -1;
+  for (let match = opening.exec(html); match; match = opening.exec(html)) {
+    if (close < match.index) close = html.indexOf(">", match.index);
+    if (close === -1) break;
+    if (close - match.index <= MAX_TAG_LENGTH) tags.push(html.slice(match.index + 1, close));
+  }
+  return tags;
+}
+
+/** The first non-empty `name="..."` or `name='...'` value of `tag`, up to the first quote. */
+function quotedValue(tag: string, name: string) {
+  const attribute = new RegExp(`${name}=`, "gi");
+  for (let match = attribute.exec(tag); match; match = attribute.exec(tag)) {
+    const start = attribute.lastIndex;
+    if (tag[start] !== '"' && tag[start] !== "'") continue;
+    let end = start + 1;
+    while (end < tag.length && tag[end] !== '"' && tag[end] !== "'") end++;
+    if (end < tag.length && end > start + 1) return tag.slice(start + 1, end);
+  }
+  return null;
+}
 
 /**
- * The first og:image, then twitter:image, `content` of `html`, in pattern order, with `&amp;`
- * decoded, or `null`.
+ * The `content` of the first `<meta property="og:image">`, else of the first
+ * `<meta name="twitter:image">`, with `&amp;` decoded, or `null`. Matches without case, and reads
+ * only tags up to 2 KB long. Runs in O(n) time.
  */
 export function extractPageImage(html: string): string | null {
-  for (const pattern of PAGE_IMAGE_PATTERNS) {
-    const match = pattern.exec(html);
-    if (match) return match[1].replaceAll("&amp;", "&");
+  const tags = metaTags(html);
+  for (const [attribute, value] of [
+    ["property", "og:image"],
+    ["name", "twitter:image"],
+  ]) {
+    for (const tag of tags) {
+      const content = quotedValue(tag, "content");
+      if (content && quotedValue(tag, attribute)?.toLowerCase() === value)
+        return content.replaceAll("&amp;", "&");
+    }
   }
   return null;
 }
