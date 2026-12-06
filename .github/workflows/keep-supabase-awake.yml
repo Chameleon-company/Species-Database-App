@@ -4,8 +4,9 @@
 # that has taken the app down before. The first job reads the production
 # database through the live API once a day.
 #
-# The second job does the same for the dev project, by reading one species_en row
-# from its REST API with the secrets of the "dev" environment. A ping cannot wake
+# The second job does the same for the dev project, by reading species_en (one row
+# at most) from its REST API with the secrets of the "dev" environment. A 200 with a
+# JSON array counts, so an empty table still passes. A ping cannot wake
 # a project that is already paused: restore it from the Supabase dashboard first.
 # The two jobs are independent, so a failure in one does not stop the other.
 #
@@ -117,8 +118,8 @@ jobs:
             exit 1
           fi
 
-          # One species_en row through PostgREST, the same read the production job
-          # makes through the API. The key goes in the apikey header only: a new
+          # A read of species_en (one row at most) through PostgREST, like the read the
+          # production job makes through the API. The key goes in the apikey header only: a new
           # style secret key (sb_secret_...) is not a JWT, so it is not sent as a
           # Bearer token. The URL and key are secrets, so they are never printed.
           url="${DEV_SUPABASE_URL%/}/rest/v1/species_en?select=species_id&limit=1"
@@ -134,10 +135,12 @@ jobs:
               --header "apikey: $DEV_SUPABASE_KEY" \
               --output "$body_file" --write-out '%{http_code}' "$url")" || true
 
-            # A row came back, so the database answered and the project is awake.
-            if [ "$code" = "200" ] && grep -q '"species_id"' "$body_file"; then
+            # PostgREST answers a read with a JSON array: [] for an empty table and [{...}]
+            # for a row. An error is a JSON object, which starts with "{". So a 200 whose
+            # body starts with "[" proves the database answered, even if species_en is empty.
+            if [ "$code" = "200" ] && [ "$(head -c 1 "$body_file")" = "[" ]; then
               successes=$((successes + 1))
-              echo "Attempt $attempt: read a row ($successes of $REQUIRED_SUCCESSES)"
+              echo "Attempt $attempt: the database answered ($successes of $REQUIRED_SUCCESSES)"
             else
               echo "Attempt $attempt: failed with HTTP $code: $(head -c 300 "$body_file")"
             fi
