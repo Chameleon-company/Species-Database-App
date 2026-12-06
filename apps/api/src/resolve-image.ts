@@ -133,6 +133,9 @@ export function createImageResolver({
     });
   };
 
+  const isPublicLiteral = (url: URL) =>
+    isWebUrl(url) && (!isIP(hostOf(url)) || isPublic(hostOf(url)));
+
   const get = (url: URL, signal: AbortSignal) =>
     new Promise<IncomingMessage>((resolve, reject) => {
       if (!isPublicLiteral(url)) {
@@ -144,9 +147,6 @@ export function createImageResolver({
         .on("error", reject)
         .end();
     });
-
-  const isPublicLiteral = (url: URL) =>
-    isWebUrl(url) && (!isIP(hostOf(url)) || isPublic(hostOf(url)));
 
   const isPublicUrl = async (url: URL) =>
     isWebUrl(url) && (await publicAddresses(hostOf(url))) !== null;

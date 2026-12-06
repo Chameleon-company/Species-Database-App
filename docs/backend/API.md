@@ -395,6 +395,42 @@ BMP, TIFF, ICO, JPEG 2000, PSD and AVIF images are `415` on both.
 - A chunked body over the request limit is `413` with `the file is too large`.
   Flask reads it and answers with the limit of the media type.
 
+## Image link check and privacy page on the Hono API
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/resolve-image?url=<url>` | Admin | The image behind a link: the link itself for an image, or the og:image or twitter:image of a page |
+| GET | `/privacy` | Public | The privacy policy page |
+
+`apps/api/src/resolve-image.ts` holds the image check.
+It fetches only http and https URLs, from hosts whose every address is public.
+The socket connects to the same addresses that the check passed, so a DNS change between the check and the request cannot reach a private address.
+Node skips a custom DNS lookup for an IP address in the URL, so the check tests that address before the request.
+The check runs again for each redirect, and the API makes at most 5 requests.
+The image URL found in a page passes the same check.
+
+An IPv4 address is public outside the IANA special-purpose blocks, multicast and `240.0.0.0/4`.
+An IPv6 address is public in `2000::/3`, outside `2001::/23`, `2001:db8::/32`, `2002::/16` and `3fff::/20`.
+IPv4-mapped, NAT64, unique local and link-local IPv6 addresses are outside `2000::/3`, so they are not public.
+
+`apps/api/src/privacy.html` is the one copy of the privacy page.
+Flask serves the same file until SDA-B08 removes Flask.
+The formatter skips it, so both APIs serve the page byte for byte.
+
+### Differences from Flask
+
+- Each request stops after 6 seconds, body included.
+  Flask uses a 6 second connect and read timeout.
+- The API reads a page up to 1 MB and searches only that part.
+  Flask reads all of it.
+- A failed request is `502` with `failed to fetch url`.
+  Flask adds the exception text.
+- `&amp;` in the page image link becomes `&`.
+  Flask returns the link with `&amp;`.
+- `resolved_url` is the URL in its normal form, for example with a `/` after the host.
+- A redirect to a private address on the fifth request is `502` with `too many redirects`.
+  Flask answers `400`, because it checks the address before it counts the request.
+
 ## Recent additions
 
 Six endpoints and one bug fix reached the `backend` branch but not `master`:
