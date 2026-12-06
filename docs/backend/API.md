@@ -255,9 +255,22 @@ For the same database, each answer is the same as the Flask answer, with these d
   For an unknown path, Flask answers `404`, and this API answers `204` to an allowed origin.
   Any other preflight on an unknown path is `404` on both.
 
-`/api/bundle` has no cache.
-Each call reads every row in one transaction, on one of the 5 pool connections.
+`/api/bundle` keeps the newest bundle in memory (SDA-B10), and Flask has no such cache.
+Each call costs one `max(version)` query on one of the 5 pool connections.
+Only a changelog version the API has not seen reads all three tables, in one transaction.
+Requests that arrive together after a change share that one read.
+Every change to species or media raises the version in the same transaction (SDA-A12), so the next call after a change reads the rows again.
+The cache holds one bundle, so its memory stays at the size of one bundle.
 `/health` uses the same pool.
+
+The answer carries `ETag: W/"v<version>"` and `Cache-Control: no-cache`.
+`no-cache` lets a client keep the bundle but makes it ask first.
+A request with a matching `If-None-Match` gets `304` with no body, and the API reads no table for it.
+A weak and a strong tag with the same text match, and `*` matches any tag.
+A browser sends `If-None-Match` by itself.
+A client that stores the bundle in its own storage must save the `ETag` and send it back.
+A cross-origin script can read the `ETag` header only if the API lists it in `Access-Control-Expose-Headers`, which it does not yet.
+The body has `version`, the same number as in the tag, so a client without header access can read it there.
 
 Two more points for a client of these routes:
 
