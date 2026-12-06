@@ -1,4 +1,4 @@
-import { lookup as systemLookup, type LookupAddress } from "node:dns";
+import { Resolver, type LookupAddress } from "node:dns";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
@@ -58,12 +58,27 @@ export function isPublicAddress(address: string): boolean {
 /** Every address of `host`, as `dns.lookup` with `all: true` gives them. */
 export type Resolve = (host: string) => Promise<LookupAddress[]>;
 
-const systemResolve: Resolve = (host) =>
-  new Promise((resolve, reject) =>
-    systemLookup(host, { all: true }, (error, addresses) =>
-      error ? reject(error) : resolve(addresses),
-    ),
-  );
+const DNS_TIMEOUT_MS = 2000;
+const DNS_TRIES = 2;
+const resolver = new Resolver({ timeout: DNS_TIMEOUT_MS, tries: DNS_TRIES });
+
+const query = (family: 4 | 6, host: string) =>
+  new Promise<LookupAddress[]>((resolve) => {
+    const answer = (error: Error | null, addresses: string[]) =>
+      resolve(error ? [] : addresses.map((address) => ({ address, family })));
+    if (family === 4) resolver.resolve4(host, answer);
+    else resolver.resolve6(host, answer);
+  });
+
+/**
+ * The A and AAAA addresses of `host` from DNS, outside the libuv thread pool. Each query stops
+ * after 2 tries of 2 seconds per name server. Rejects when `host` has no address.
+ */
+const systemResolve: Resolve = async (host) => {
+  const addresses = (await Promise.all([query(4, host), query(6, host)])).flat();
+  if (addresses.length === 0) throw new Error(`${host} has no address`);
+  return addresses;
+};
 
 class DisallowedAddress extends Error {}
 
@@ -71,8 +86,9 @@ class DisallowedAddress extends Error {}
 const until = <T>(signal: AbortSignal, work: Promise<T>) =>
   new Promise<T>((resolve, reject) => {
     signal.throwIfAborted();
-    signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
-    work.then(resolve, reject);
+    const abort = () => reject(signal.reason as Error);
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
   });
 
 const FAMILIES: Record<string, number> = { IPv4: 4, IPv6: 6 };
@@ -89,56 +105,98 @@ const hostOf = (url: URL) => url.hostname.replace(/^\[(.*)\]$/, "$1");
 
 const isWebUrl = (url: URL) => url.protocol === "http:" || url.protocol === "https:";
 
+const isSpace = (character: string) =>
+  character === " " ||
+  character === "\t" ||
+  character === "\n" ||
+  character === "\r" ||
+  character === "\f";
+
+const endsName = (character: string) =>
+  isSpace(character) || character === "/" || character === ">" || character === "=";
+
 /**
- * The text of each `<meta>` tag of `html`, from after `<` up to the first `>`, in O(n) time.
- * A `<meta` inside a tag belongs to that tag.
+ * The attributes of the tag that starts at `start`, after its name, and the index of the `>`
+ * that ends it, or -1 when the tag does not end. A `>` inside a quoted value does not end the
+ * tag. Names are lower case, and the first of two equal names wins, as in HTML.
  */
+function readAttributes(html: string, start: number) {
+  const attributes = new Map<string, string>();
+  let at = start;
+  while (at < html.length) {
+    if (html[at] === ">") return { attributes, end: at };
+    if (isSpace(html[at]) || html[at] === "/") {
+      at++;
+      continue;
+    }
+    let nameEnd = at + 1;
+    while (nameEnd < html.length && !endsName(html[nameEnd])) nameEnd++;
+    const name = html.slice(at, nameEnd).toLowerCase();
+    at = nameEnd;
+    while (at < html.length && isSpace(html[at])) at++;
+    let value = "";
+    if (html[at] === "=") {
+      at++;
+      while (at < html.length && isSpace(html[at])) at++;
+      const quote = html[at];
+      if (quote === '"' || quote === "'") {
+        const close = html.indexOf(quote, at + 1);
+        if (close === -1) break;
+        value = html.slice(at + 1, close);
+        at = close + 1;
+      } else {
+        const valueStart = at;
+        while (at < html.length && !isSpace(html[at]) && html[at] !== ">") at++;
+        value = html.slice(valueStart, at);
+      }
+    }
+    if (!attributes.has(name)) attributes.set(name, value);
+  }
+  return { attributes, end: -1 };
+}
+
+/** The attributes of each `<meta>` tag of `html`, in O(n) time. */
 function metaTags(html: string) {
-  const tags: string[] = [];
+  const tags: Map<string, string>[] = [];
   const opening = /<meta(?=[\s/>])/gi;
   for (let match = opening.exec(html); match; match = opening.exec(html)) {
-    const close = html.indexOf(">", match.index);
-    if (close === -1) break;
-    tags.push(html.slice(match.index + 1, close));
-    opening.lastIndex = close + 1;
+    const { attributes, end } = readAttributes(html, match.index + "<meta".length);
+    if (end === -1) break;
+    tags.push(attributes);
+    opening.lastIndex = end + 1;
   }
   return tags;
 }
 
-/** The first non-empty quoted value of the attribute `name` in `tag`, or `null`, in O(n) time. */
-function quotedValue(tag: string, name: string) {
-  const attribute = new RegExp(`(?<=[\\s"'/])${name}=`, "gi");
-  for (let match = attribute.exec(tag); match; match = attribute.exec(tag)) {
-    const start = attribute.lastIndex;
-    const quote = tag[start];
-    if (quote !== '"' && quote !== "'") continue;
-    const end = tag.indexOf(quote, start + 1);
-    if (end > start + 1) return tag.slice(start + 1, end);
-  }
-  return null;
-}
-
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
 
-const decodeCodePoint = (whole: string, codePoint: number) =>
-  codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : whole;
+const REPLACEMENT = "\ufffd";
 
-/** `text` with the five named XML entities and decimal and hex character references decoded. */
+const decodeCodePoint = (codePoint: number) =>
+  codePoint === 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)
+    ? REPLACEMENT
+    : String.fromCodePoint(codePoint);
+
+/**
+ * `text` with the five XML entities and decimal and hex character references decoded. A reference
+ * to 0, to a surrogate or past U+10FFFF becomes U+FFFD.
+ */
 const decodeEntities = (text: string) =>
   text.replace(
     /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(amp|quot|apos|lt|gt));/gi,
-    (whole, decimal?: string, hex?: string, name?: string) =>
+    (_, decimal?: string, hex?: string, name?: string) =>
       decimal
-        ? decodeCodePoint(whole, Number(decimal))
+        ? decodeCodePoint(Number(decimal))
         : hex
-          ? decodeCodePoint(whole, parseInt(hex, 16))
+          ? decodeCodePoint(parseInt(hex, 16))
           : NAMED_ENTITIES[(name ?? "").toLowerCase()],
   );
 
 /**
  * The `content` of the first `<meta property="og:image">`, else of the first
  * `<meta name="twitter:image">`, with character references decoded, or `null`. Attribute names and
- * the `property` and `name` values match without case. Runs in O(n) time.
+ * the `property` and `name` values match without case. Values may be quoted or not. Runs in O(n)
+ * time.
  */
 export function extractPageImage(html: string): string | null {
   const tags = metaTags(html);
@@ -147,9 +205,8 @@ export function extractPageImage(html: string): string | null {
     ["name", "twitter:image"],
   ]) {
     for (const tag of tags) {
-      const content = quotedValue(tag, "content");
-      if (content && quotedValue(tag, attribute)?.toLowerCase() === value)
-        return decodeEntities(content);
+      const content = tag.get("content");
+      if (content && tag.get(attribute)?.toLowerCase() === value) return decodeEntities(content);
     }
   }
   return null;
