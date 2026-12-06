@@ -18,7 +18,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const BASE_URL = process.env.CONTRACT_BASE_URL?.replace(/\/+$/, "");
 if (!BASE_URL) {
-  throw new Error("Set CONTRACT_BASE_URL, for example http://localhost:5000 (Flask) or http://localhost:3000 (Hono).");
+  throw new Error(
+    "Set CONTRACT_BASE_URL, for example http://localhost:5000 (Flask) or http://localhost:3000 (Hono).",
+  );
 }
 
 const IS_LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(BASE_URL).hostname);
@@ -110,7 +112,9 @@ describe("Admin translate route refuses a caller without a session", () => {
       expect(await json(path, 401, method, body)).toEqual({ error: "missing admin token" });
     });
     it(`${method} ${path} with a made-up token`, async () => {
-      expect(await json(path, 401, method, body, "not-a-real-token")).toEqual({ error: "invalid token" });
+      expect(await json(path, 401, method, body, "not-a-real-token")).toEqual({
+        error: "invalid token",
+      });
     });
   }
 });
@@ -132,13 +136,23 @@ describe("POST /api/ai/identify", () => {
 
   it("answers 503 model_unavailable when the model is not loaded", async (ctx) => {
     if (modelLoaded) ctx.skip();
-    const body = expectJson(await upload("/api/ai/identify", new FormData()), "POST /api/ai/identify", 503);
-    expect(body).toEqual(AI_ERROR("model_unavailable", "Species identification is temporarily unavailable."));
+    const body = expectJson(
+      await upload("/api/ai/identify", new FormData()),
+      "POST /api/ai/identify",
+      503,
+    );
+    expect(body).toEqual(
+      AI_ERROR("model_unavailable", "Species identification is temporarily unavailable."),
+    );
   });
 
   it("refuses a request with no image", async (ctx) => {
     if (!modelLoaded) ctx.skip();
-    const body = expectJson(await upload("/api/ai/identify", new FormData()), "POST /api/ai/identify", 400);
+    const body = expectJson(
+      await upload("/api/ai/identify", new FormData()),
+      "POST /api/ai/identify",
+      400,
+    );
     expect(body).toEqual(AI_ERROR("missing_image", "An image file is required."));
   });
 
@@ -184,7 +198,14 @@ const REQUIRED_COLUMNS = [
   "pest",
 ];
 
-const MISSING_COLUMNS = ["etymology", "habitat", "identification_characters", "phenology", "seed_germination", "pest"];
+const MISSING_COLUMNS = [
+  "etymology",
+  "habitat",
+  "identification_characters",
+  "phenology",
+  "seed_germination",
+  "pest",
+];
 
 describe.runIf(WRITES_ON)("Signed-in admin checks (local stack only)", () => {
   let access = "";
@@ -203,27 +224,41 @@ describe.runIf(WRITES_ON)("Signed-in admin checks (local stack only)", () => {
   });
 
   it("translate refuses an empty text list", async () => {
-    expect(await json("/translate", 400, "POST", { text: [] }, access)).toEqual({ error: "No text provided" });
+    expect(await json("/translate", 400, "POST", { text: [] }, access)).toEqual({
+      error: "No text provided",
+    });
   });
 
   it("upload-species refuses a request with no file", async () => {
     const form = new FormData();
     form.append("note", "no file here");
-    const body = expectJson(await upload("/upload-species", form, access), "POST /upload-species", 400);
+    const body = expectJson(
+      await upload("/upload-species", form, access),
+      "POST /upload-species",
+      400,
+    );
     expect(body).toEqual({ error: "No file part" });
   });
 
   it("audit-species refuses a request with no file", async () => {
     const form = new FormData();
     form.append("note", "no file here");
-    const body = expectJson(await upload("/audit-species", form, access), "POST /audit-species", 400);
+    const body = expectJson(
+      await upload("/audit-species", form, access),
+      "POST /audit-species",
+      400,
+    );
     expect(body).toEqual({ error: "No file part" });
   });
 
   it("audit-species returns a data quality report and saves nothing", async () => {
     const form = new FormData();
     form.append("file", new Blob([AUDIT_CSV], { type: "text/csv" }), "contract-audit.csv");
-    const body = expectJson(await upload("/audit-species", form, access), "POST /audit-species", 200);
+    const body = expectJson(
+      await upload("/audit-species", form, access),
+      "POST /audit-species",
+      200,
+    );
     expect(sortedKeys(body)).toEqual(["report", "status"]);
     expect(body.status).toBe("success");
 
