@@ -434,13 +434,27 @@ It never reads `.env` and never connects to Supabase.
 
 ## Backend Tests
 
+Three suites cover the backend. CI runs all three on every pull request to `master`, and a failing one blocks the merge once the checks are required.
+
+| Suite | CI check | Run it locally |
+| --- | --- | --- |
+| Flask API (pytest) | `test-ai-backend` in `ai-backend-tests.yml` | `cd services/flask-api` then the commands below |
+| Migrations | `migration-harness` in `ai-backend-tests.yml` | `bash supabase/schema/migrations/test_migration.sh` |
+| Hono API (Vitest) | `validate-repo` in `ci-cd.yml` | `pnpm supabase db start`, then `pnpm --filter api test`, both from the repo root |
+
+Flask, from `services/flask-api`:
+
 ```bash
-cd services/flask-api
 python -m pip install -r requirements.txt -r requirements-test.txt
 python -m pytest tests -v
 ```
 
-The suite runs fully offline. Supabase is stubbed, so it makes no network calls and can't touch shared data. It covers app startup and route registration, the admin authentication surface, the guard on `POST /upload-species`, and the search-filter and media-URL validation.
+The Flask suite runs fully offline. Supabase is stubbed, so it makes no network calls and can't touch shared data. It covers app startup and route registration, the admin authentication surface, the guard on `POST /upload-species`, and the search-filter and media-URL validation.
+
+The migration test is described in the section above and needs PostgreSQL server binaries.
+
+The Hono API tests need the local database from `pnpm supabase db start`, and they refuse to run against any other host.
+Run `pnpm test` from the repo root to run every package's tests, including the Hono API.
 
 ## Deployment
 
