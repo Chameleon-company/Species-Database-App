@@ -182,6 +182,28 @@ describe("extractPageImage", () => {
       `<script data-x="</script>"><meta property="og:image" content="/old.jpg"></script><meta property="og:image" content="/z9.jpg">`,
       "/z9.jpg",
     ],
+    ['<meta name="og:image" content="/k1.jpg">', "/k1.jpg"],
+    ['<meta property="twitter:image" content="/k2.jpg">', "/k2.jpg"],
+    [
+      '<meta property="og:image" content="http://a/k3.jpg"><meta property="og:image:secure_url" content="https://a/k3.jpg">',
+      "https://a/k3.jpg",
+    ],
+    [
+      '<meta property="og:image" content="/old.jpg"><meta property="og:image:url" content="/k4.jpg">',
+      "/k4.jpg",
+    ],
+    [
+      '<meta name="twitter:image" content="/old.jpg"><meta name="twitter:image:src" content="/k5.jpg">',
+      "/k5.jpg",
+    ],
+    [
+      '<meta name="twitter:image" content="/old.jpg"><meta name="og:image" content="/k6.jpg">',
+      "/k6.jpg",
+    ],
+    [
+      '<meta property="og:image:type" content="image/png"><meta property="og:image" content="" ><meta name="OG:IMAGE" content="/k7.jpg">',
+      "/k7.jpg",
+    ],
   ])("finds the image in %s", (html, image) => {
     expect(extractPageImage(html)).toBe(image);
   });

@@ -301,22 +301,26 @@ const decodeEntities = (text: string) =>
           : NAMED_ENTITIES[name ?? ""],
   );
 
+const IMAGE_KEYS = [
+  "og:image:secure_url",
+  "og:image:url",
+  "og:image",
+  "twitter:image:src",
+  "twitter:image",
+];
+
 /**
- * The `content` of the first `<meta property="og:image">`, else of the first
- * `<meta name="twitter:image">`, with character references decoded, or `null`. Attribute names and
- * the `property` and `name` values match without case. Values may be quoted or not. Runs in O(n)
- * time.
+ * The `content` of the first meta tag for the first key of `IMAGE_KEYS` that a tag has, with
+ * character references decoded, or `null`. A tag has a key in its `property` or its `name`.
+ * Attribute names and keys match without case. Values may be quoted or not. Runs in O(n) time.
  */
 export function extractPageImage(html: string): string | null {
-  const tags = metaTags(html);
-  for (const [attribute, value] of [
-    ["property", "og:image"],
-    ["name", "twitter:image"],
-  ]) {
-    for (const tag of tags) {
-      const content = tag.get("content");
-      if (content && tag.get(attribute)?.toLowerCase() === value) return decodeEntities(content);
-    }
+  const tags = metaTags(html).filter((tag) => tag.get("content"));
+  for (const key of IMAGE_KEYS) {
+    const tag = tags.find(
+      (tag) => tag.get("property")?.toLowerCase() === key || tag.get("name")?.toLowerCase() === key,
+    );
+    if (tag) return decodeEntities(tag.get("content") ?? "");
   }
   return null;
 }

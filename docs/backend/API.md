@@ -404,7 +404,16 @@ BMP, TIFF, ICO, JPEG 2000, PSD and AVIF images are `415` on both.
 | GET | `/privacy` | Public | The privacy policy page |
 
 For an image link, `/api/resolve-image` returns the link.
-For a page, it returns the og:image of the page, or else the twitter:image.
+For a page, it returns the first image link that it finds for these keys, in this order:
+
+1. `og:image:secure_url`
+2. `og:image:url`
+3. `og:image`
+4. `twitter:image:src`
+5. `twitter:image`
+
+A meta tag can give the key in its `property` or its `name` attribute.
+The order is the same as in metascraper.
 
 `apps/api/src/resolve-image.ts` holds the image check.
 It asks DNS directly for the A and AAAA addresses of a host.
@@ -480,6 +489,9 @@ SDA-B08 must keep this in mind before it removes the Flask host.
   It stops at a comment, tag or raw text element that does not end, as HTML does.
   It does not know that a `title` inside `svg` is not a raw text element.
   Flask uses regular expressions, which can take `data-content` for `content`.
+- The API reads more image keys, and reads each key from `property` or `name`.
+  Flask reads only `og:image` from `property` and `twitter:image` from `name`.
+  For example, Flask finds no image on the MDN home page, which uses `name="og:image"`.
 - The API refuses some addresses that Flask allows.
   Examples are `100.64.0.0/10`, `192.88.99.0/24` and IPv6 addresses outside `2000::/3`, such as `fec0::/10`.
 - The API does not read `/etc/hosts`.
