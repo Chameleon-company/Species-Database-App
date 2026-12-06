@@ -163,8 +163,42 @@ describe("extractPageImage", () => {
     ],
     [`<meta property="og:image" content="/z20.jpg"><script x='`, "/z20.jpg"],
     [
-      '<noscript><meta property="og:image" content="/old.jpg"></noscript><meta property="og:image" content="/z21.jpg">',
+      '<noscript><meta property="og:image" content="/z21.jpg"></noscript><meta property="og:image" content="/later.jpg">',
       "/z21.jpg",
+    ],
+    [
+      '<xmp><meta property="og:image" content="/old.jpg"></xmp><meta property="og:image" content="/r1.jpg">',
+      "/r1.jpg",
+    ],
+    [
+      '<iframe><meta property="og:image" content="/old.jpg"></iframe><meta property="og:image" content="/r2.jpg">',
+      "/r2.jpg",
+    ],
+    [
+      '<noembed><meta property="og:image" content="/old.jpg"></noembed><meta property="og:image" content="/r3.jpg">',
+      "/r3.jpg",
+    ],
+    [
+      '<noframes><meta property="og:image" content="/old.jpg"></noframes><meta property="og:image" content="/r4.jpg">',
+      "/r4.jpg",
+    ],
+    ['<a></a title="<title>"><meta property="og:image" content="/e1.jpg">', "/e1.jpg"],
+    [`</script x='<title>'><meta property="og:image" content="/e2.jpg">`, "/e2.jpg"],
+    [
+      '<!DOCTYPE html><?xml version="1.0"?></><meta property="og:image" content="/b1.jpg">',
+      "/b1.jpg",
+    ],
+    [
+      '<! <meta property="og:image" content="/old.jpg"><meta property="og:image" content="/b2.jpg">',
+      "/b2.jpg",
+    ],
+    [
+      '<? <meta property="og:image" content="/old.jpg"><meta property="og:image" content="/b3.jpg">',
+      "/b3.jpg",
+    ],
+    [
+      '</ <meta property="og:image" content="/old.jpg"><meta property="og:image" content="/b4.jpg">',
+      "/b4.jpg",
     ],
     ['<p>a<b>c</b> d < e</p><meta property="og:image" content="/z22.jpg">', "/z22.jpg"],
     ['<a title="<title>"></a><meta property="og:image" content="/z12.jpg">', "/z12.jpg"],
@@ -685,9 +719,10 @@ describe("resolveWith", () => {
       resolve6: () => {},
       cancel: () => cancels.count++,
     } as unknown as DnsQueries;
-    void resolveWith(pending)("a.test", controller.signal);
+    const lookup = resolveWith(pending)("a.test", controller.signal);
     controller.abort();
     controller.abort();
+    await expect(lookup).rejects.toBeInstanceOf(DnsFailure);
     expect(cancels.count).toBe(1);
   });
 
@@ -703,7 +738,7 @@ describe("resolveWith", () => {
     await expect(resolveWith(throwing)("a.test")).rejects.toBeInstanceOf(DnsFailure);
   });
 
-  it("does not throw when cancel throws on abort", async () => {
+  it("rejects with DnsFailure at once on abort, also when cancel throws", async () => {
     const controller = new AbortController();
     const broken = {
       resolve4: () => {},
@@ -712,8 +747,15 @@ describe("resolveWith", () => {
         throw new Error("channel destroyed");
       },
     } as unknown as DnsQueries;
-    void resolveWith(broken)("a.test", controller.signal);
-    expect(() => controller.abort()).not.toThrow();
+    const uncaught: unknown[] = [];
+    const record = (error: unknown) => uncaught.push(error);
+    process.on("uncaughtException", record);
+    const lookup = resolveWith(broken)("a.test", controller.signal);
+    controller.abort();
+    await expect(lookup).rejects.toBeInstanceOf(DnsFailure);
+    await new Promise((done) => setImmediate(done));
+    process.off("uncaughtException", record);
+    expect(uncaught).toEqual([]);
   });
 
   it("rejects with DnsFailure when the signal has already aborted", async () => {

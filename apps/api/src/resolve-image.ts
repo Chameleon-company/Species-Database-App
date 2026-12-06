@@ -93,24 +93,27 @@ const query = (queries: DnsQueries, family: 4 | 6, host: string) =>
  * A `Resolve` over the A and AAAA queries of `queries`. Returns the addresses of each family that
  * answered. With no address, it rejects as follows. A plain `Error` when each query gave
  * ENOTFOUND, ENODATA, EBADNAME or no record. `DnsFailure` for any other error or a throw.
- * `DnsFailure` when `signal` has aborted. Calls `queries.cancel()` when `signal` aborts. Use
- * `queries` for one call only.
+ * `DnsFailure` at once when `signal` aborts, and calls `queries.cancel()`. Use `queries` for one
+ * call only.
  */
 export const resolveWith =
   (queries: DnsQueries): Resolve =>
   async (host, signal) => {
     if (signal?.aborted) throw new DnsFailure(`${host}: aborted`);
-    const cancel = () => {
-      try {
-        queries.cancel();
-      } catch {
-        return;
-      }
-    };
-    signal?.addEventListener("abort", cancel, { once: true });
-    const answers = await Promise.all([query(queries, 4, host), query(queries, 6, host)]).finally(
-      () => signal?.removeEventListener("abort", cancel),
-    );
+    const answers = await new Promise<Answer[]>((resolve, reject) => {
+      const abort = () => {
+        reject(new DnsFailure(`${host}: aborted`));
+        try {
+          queries.cancel();
+        } catch {
+          return;
+        }
+      };
+      signal?.addEventListener("abort", abort, { once: true });
+      void Promise.all([query(queries, 4, host), query(queries, 6, host)])
+        .then(resolve)
+        .finally(() => signal?.removeEventListener("abort", abort));
+    });
     const addresses = answers.flatMap((answer) => answer.addresses);
     if (addresses.length > 0) return addresses;
     if (answers.some((answer) => answer.failed)) throw new DnsFailure(`${host}: DNS failed`);
@@ -208,17 +211,7 @@ function readAttributes(html: string, start: number) {
   return { attributes, end: -1 };
 }
 
-const RAW_TEXT = new Set([
-  "script",
-  "style",
-  "textarea",
-  "title",
-  "xmp",
-  "iframe",
-  "noembed",
-  "noframes",
-  "noscript",
-]);
+const RAW_TEXT = ["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes"];
 
 /** The index after the comment that starts at `start`, or -1 when it does not end. */
 function commentEnd(html: string, start: number) {
@@ -232,34 +225,36 @@ function commentEnd(html: string, start: number) {
 }
 
 /**
- * The index of the end tag of the raw text element `name` from `from`, or -1. The end tag is
- * `</name` followed by a space, `/` or `>`, in any case.
- */
-function endTag(html: string, name: string, from: number) {
-  const closing = new RegExp(`</${name}(?=[ \\t\\n\\r\\f/>])`, "gi");
-  closing.lastIndex = from;
-  return closing.exec(html)?.index ?? -1;
-}
-
-/**
  * The attributes of each `<meta>` tag of `html`, in O(n) time. Reads the attributes of every start
- * tag, so a `<` in a quoted value does not start a tag. Skips comments and the content of the raw
- * text elements. Stops at a comment, start tag or raw text element that does not end, and at
- * `plaintext`.
+ * tag and end tag. A `<` in a quoted value does not start a tag. Skips comments, bogus comments
+ * and the content of the elements in `RAW_TEXT`. Stops at a comment, tag or raw text element that
+ * does not end, and at `plaintext`. Reads the content of `noscript` as markup.
  */
 function metaTags(html: string) {
   const tags: Map<string, string>[] = [];
-  const opening = /<!--|<([a-zA-Z][^ \t\n\r\f/>]*)/g;
+  const endTags = new Map(
+    RAW_TEXT.map((name) => [name, new RegExp(`</${name}(?=[ \\t\\n\\r\\f/>])`, "gi")]),
+  );
+  const opening = /<!--|<(\/?)([a-zA-Z][^ \t\n\r\f/>]*)|<[!?/]/g;
   for (let match = opening.exec(html); match; match = opening.exec(html)) {
     let next = -1;
-    if (!match[1]) next = commentEnd(html, match.index);
-    else {
-      const name = match[1].toLowerCase();
+    if (match[0] === "<!--") next = commentEnd(html, match.index);
+    else if (!match[2]) {
+      const close = html.indexOf(">", match.index + 2);
+      next = close === -1 ? -1 : close + 1;
+    } else {
+      const name = match[2].toLowerCase();
       const { attributes, end } = readAttributes(html, match.index + match[0].length);
       if (end === -1) break;
-      if (name === "meta") tags.push(attributes);
-      if (RAW_TEXT.has(name)) next = endTag(html, name, end + 1);
-      else if (name !== "plaintext") next = end + 1;
+      const endTag = endTags.get(name);
+      if (match[1]) next = end + 1;
+      else if (name === "meta") {
+        tags.push(attributes);
+        next = end + 1;
+      } else if (endTag) {
+        endTag.lastIndex = end + 1;
+        next = endTag.exec(html)?.index ?? -1;
+      } else if (name !== "plaintext") next = end + 1;
     }
     if (next === -1) break;
     opening.lastIndex = next;

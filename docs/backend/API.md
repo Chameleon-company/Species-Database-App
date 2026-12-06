@@ -484,9 +484,12 @@ SDA-B08 must keep this in mind before it removes the Flask host.
 - The API reads the attributes of a meta tag as HTML does.
   A quoted value can hold `>`, and the value can be without quotes.
   Text inside the value of one attribute is not a second attribute.
-  The API reads the attributes of every tag, so a `<` in a quoted value does not start a tag.
-  It skips comments and the content of raw text elements, such as `script`, `style`, `title` and `noscript`.
+  The API reads the attributes of every start tag and end tag.
+  A `<` in a quoted value does not start a tag.
+  It skips comments, bogus comments such as `<!DOCTYPE>`, and the content of raw text elements such as `script`, `style` and `title`.
+  It reads the content of `noscript` as markup, as a crawler that does not run scripts does.
   It stops at a comment, tag or raw text element that does not end, as HTML does.
+  For example, the rest of the page after an unclosed `<!--` is a comment.
   It does not know that a `title` inside `svg` is not a raw text element.
   Flask uses regular expressions, which can take `data-content` for `content`.
 - The API reads more image keys, and reads each key from `property` or `name`.
