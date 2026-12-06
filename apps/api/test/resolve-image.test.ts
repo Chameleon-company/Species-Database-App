@@ -144,7 +144,7 @@ describe("extractPageImage", () => {
     ],
     ['<textarea>"</textarea><meta property="og:image" content="/z7.jpg">', "/z7.jpg"],
     ['<scripts><meta property="og:image" content="/z8.jpg">', "/z8.jpg"],
-    ['<!-- <meta property="og:image" content="/z10.jpg">', "/z10.jpg"],
+    [`<img alt="<title x='"><meta property="og:image" content="/z10.jpg">`, "/z10.jpg"],
     [
       '<script>x="<meta property=og:image content=/old.jpg>"</script ><meta property="og:image" content="/z17.jpg">',
       "/z17.jpg",
@@ -157,7 +157,16 @@ describe("extractPageImage", () => {
       '<script>x="<meta property=og:image content=/old.jpg>"</script\n><meta property="og:image" content="/z19.jpg">',
       "/z19.jpg",
     ],
-    ['<script><meta property="og:image" content="/z11.jpg">', "/z11.jpg"],
+    [
+      '<a title="<style "></a><meta property="og:image" content="/z11.jpg"><style>a {}</style>',
+      "/z11.jpg",
+    ],
+    [`<meta property="og:image" content="/z20.jpg"><script x='`, "/z20.jpg"],
+    [
+      '<noscript><meta property="og:image" content="/old.jpg"></noscript><meta property="og:image" content="/z21.jpg">',
+      "/z21.jpg",
+    ],
+    ['<p>a<b>c</b> d < e</p><meta property="og:image" content="/z22.jpg">', "/z22.jpg"],
     ['<a title="<title>"></a><meta property="og:image" content="/z12.jpg">', "/z12.jpg"],
     ['<!--><meta property="og:image" content="/z13.jpg"><!-- x -->', "/z13.jpg"],
     ['<!---><meta property="og:image" content="/z14.jpg"><!-- x -->', "/z14.jpg"],
@@ -198,6 +207,9 @@ describe("extractPageImage", () => {
     megabyteOf("<script></script>"),
     megabyteOf("<title><meta "),
     megabyteOf('<a title="<title>">'),
+    megabyteOf("<a "),
+    megabyteOf("<a>"),
+    megabyteOf('<a b="x">'),
     megabyteOf("<!-- <script> <style> "),
   ])("reads a hostile page of 1 MB in under 2 seconds (%#)", (page) => {
     const started = performance.now();
@@ -216,6 +228,10 @@ describe("extractPageImage", () => {
     '<meta property="og:image" content="/a.jpg"',
     '<meta\u00a0 property="og:image" content="/a.jpg">',
     `<title x='><script>x="<meta property=og:image content=/old.jpg>"</script><meta property=og:image content=/new.jpg>`,
+    '<!-- <meta property="og:image" content="/a.jpg">',
+    '<script><meta property="og:image" content="/a.jpg">',
+    `<title>a<title x='><meta property=og:image content=/a.jpg>`,
+    '<plaintext><meta property="og:image" content="/a.jpg">',
   ])("finds nothing in %s", (html) => {
     expect(extractPageImage(html)).toBeNull();
   });
@@ -619,8 +635,10 @@ describe("resolveWith", () => {
   type Answer = [string | null, string[]];
   const queries = (v4: Answer, v6: Answer, cancels = { count: 0 }) =>
     ({
-      resolve4: (_: string, done: (error: unknown, addresses: string[]) => void) =>
-        done(v4[0] ? Object.assign(new Error(v4[0]), { code: v4[0] }) : null, v4[1]),
+      resolve4: (_: string, done: (error: unknown, addresses: string[]) => void) => {
+        if (v4[0] === "THROW") throw new TypeError("channel destroyed");
+        done(v4[0] ? Object.assign(new Error(v4[0]), { code: v4[0] }) : null, v4[1]);
+      },
       resolve6: (_: string, done: (error: unknown, addresses: string[]) => void) =>
         done(v6[0] ? Object.assign(new Error(v6[0]), { code: v6[0] }) : null, v6[1]),
       cancel: () => cancels.count++,
@@ -663,6 +681,19 @@ describe("resolveWith", () => {
     await expect(resolveWith(throwing)("a.test")).rejects.toBeInstanceOf(DnsFailure);
   });
 
+  it("does not throw when cancel throws on abort", async () => {
+    const controller = new AbortController();
+    const broken = {
+      resolve4: () => {},
+      resolve6: () => {},
+      cancel: () => {
+        throw new Error("channel destroyed");
+      },
+    } as unknown as DnsQueries;
+    void resolveWith(broken)("a.test", controller.signal);
+    expect(() => controller.abort()).not.toThrow();
+  });
+
   it("rejects with DnsFailure when the signal has already aborted", async () => {
     await expect(
       resolveWith(queries([null, ["192.0.2.1"]], [null, []]))("a.test", AbortSignal.abort()),
@@ -682,6 +713,7 @@ describe("resolveWith", () => {
     [["ENODATA", []], [null, ["2001:db8::1"]], [{ address: "2001:db8::1", family: 6 }]],
     [["ETIMEOUT", []], [null, ["2001:db8::1"]], [{ address: "2001:db8::1", family: 6 }]],
     [[null, ["192.0.2.1"]], ["ESERVFAIL", []], [{ address: "192.0.2.1", family: 4 }]],
+    [["THROW", []], [null, ["2001:db8::1"]], [{ address: "2001:db8::1", family: 6 }]],
   ] as [Answer, Answer, unknown][])(
     "returns the family that answered (%#)",
     async (v4, v6, expected) => {

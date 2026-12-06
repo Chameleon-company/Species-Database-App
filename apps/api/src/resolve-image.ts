@@ -100,7 +100,13 @@ export const resolveWith =
   (queries: DnsQueries): Resolve =>
   async (host, signal) => {
     if (signal?.aborted) throw new DnsFailure(`${host}: aborted`);
-    const cancel = () => queries.cancel();
+    const cancel = () => {
+      try {
+        queries.cancel();
+      } catch {
+        return;
+      }
+    };
     signal?.addEventListener("abort", cancel, { once: true });
     const answers = await Promise.all([query(queries, 4, host), query(queries, 6, host)]).finally(
       () => signal?.removeEventListener("abort", cancel),
@@ -202,53 +208,61 @@ function readAttributes(html: string, start: number) {
   return { attributes, end: -1 };
 }
 
-const PAGE_ENDS = -2;
+const RAW_TEXT = new Set([
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+]);
 
-/**
- * The index after the comment or raw text element at `match`. -1 when it does not close.
- * `PAGE_ENDS` when its start tag does not end. A raw text element closes at `</name` followed by
- * a space, `/` or `>`.
- */
-function skip(html: string, match: RegExpExecArray) {
-  if (match[0] === "<!--") {
-    const at = match.index + 4;
-    if (html[at] === ">") return at + 1;
-    if (html.startsWith("->", at)) return at + 2;
-    const close = /--!?>/g;
-    close.lastIndex = at;
-    const found = close.exec(html);
-    return found ? found.index + found[0].length : -1;
-  }
-  const { end } = readAttributes(html, match.index + match[0].length);
-  if (end === -1) return PAGE_ENDS;
-  const closing = new RegExp(`</${match[1]}(?=[ \\t\\n\\r\\f/>])`, "gi");
-  closing.lastIndex = end + 1;
-  const found = closing.exec(html);
-  return found ? found.index : -1;
+/** The index after the comment that starts at `start`, or -1 when it does not end. */
+function commentEnd(html: string, start: number) {
+  const at = start + "<!--".length;
+  if (html[at] === ">") return at + 1;
+  if (html.startsWith("->", at)) return at + 2;
+  const close = /--!?>/g;
+  close.lastIndex = at;
+  const found = close.exec(html);
+  return found ? found.index + found[0].length : -1;
 }
 
 /**
- * The attributes of each `<meta>` tag of `html`, in O(n) time. Skips comments and the content of
- * `script`, `style`, `textarea` and `title` elements. Does not skip a comment or an element that
- * does not close. Stops at a start tag that does not end.
+ * The index of the end tag of the raw text element `name` from `from`, or -1. The end tag is
+ * `</name` followed by a space, `/` or `>`, in any case.
+ */
+function endTag(html: string, name: string, from: number) {
+  const closing = new RegExp(`</${name}(?=[ \\t\\n\\r\\f/>])`, "gi");
+  closing.lastIndex = from;
+  return closing.exec(html)?.index ?? -1;
+}
+
+/**
+ * The attributes of each `<meta>` tag of `html`, in O(n) time. Reads the attributes of every start
+ * tag, so a `<` in a quoted value does not start a tag. Skips comments and the content of the raw
+ * text elements. Stops at a comment, start tag or raw text element that does not end, and at
+ * `plaintext`.
  */
 function metaTags(html: string) {
   const tags: Map<string, string>[] = [];
-  const unclosed = new Set<string>();
-  const opening = /<!--|<(meta|script|style|textarea|title)(?=[ \t\n\r\f/>])/gi;
+  const opening = /<!--|<([a-zA-Z][^ \t\n\r\f/>]*)/g;
   for (let match = opening.exec(html); match; match = opening.exec(html)) {
-    const name = match[1]?.toLowerCase() ?? "<!--";
-    if (name !== "meta") {
-      const next = unclosed.has(name) ? -1 : skip(html, match);
-      if (next === PAGE_ENDS) break;
-      if (next === -1) unclosed.add(name);
-      else opening.lastIndex = next;
-      continue;
+    let next = -1;
+    if (!match[1]) next = commentEnd(html, match.index);
+    else {
+      const name = match[1].toLowerCase();
+      const { attributes, end } = readAttributes(html, match.index + match[0].length);
+      if (end === -1) break;
+      if (name === "meta") tags.push(attributes);
+      if (RAW_TEXT.has(name)) next = endTag(html, name, end + 1);
+      else if (name !== "plaintext") next = end + 1;
     }
-    const { attributes, end } = readAttributes(html, match.index + match[0].length);
-    if (end === -1) break;
-    tags.push(attributes);
-    opening.lastIndex = end + 1;
+    if (next === -1) break;
+    opening.lastIndex = next;
   }
   return tags;
 }
