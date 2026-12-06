@@ -411,10 +411,11 @@ It asks DNS directly for the A and AAAA addresses of a host.
 Each lookup reads the name servers of the system again.
 The lookup does not use the libuv thread pool.
 Each query stops after 2 tries of 2 seconds for each name server.
-The 6 second request limit stops a call that waits longer.
+The 6 second request limit cancels the queries of a call that waits longer.
 The lookup does not read `/etc/hosts`.
+When the A or the AAAA query fails, the lookup uses the addresses of the other query.
 It fetches only http and https URLs.
-It fetches only from a host whose every address is public.
+It fetches only from a host whose every address from DNS is public.
 The socket connects to the same addresses that the check passed.
 A DNS change between the check and the request thus cannot reach a private address.
 Node skips a custom DNS lookup for an IP address in the URL.
@@ -468,10 +469,13 @@ SDA-B08 must keep this in mind before it removes the Flask host.
 - The API decodes the five XML entities, such as `&amp;`, and numeric references in the page image link.
   It also decodes the HTML upper-case forms `&AMP;`, `&QUOT;`, `&LT;` and `&GT;`.
   It does not decode other named references, such as `&nbsp;`.
+  It does not decode a reference without a `;`, such as `&amp`.
+  A reference from `&#128;` to `&#159;` stays a control character, and does not map to windows-1252.
   Flask returns the link as the page has it.
 - The API reads the attributes of a meta tag as HTML does.
   A quoted value can hold `>`, and the value can be without quotes.
   Text inside the value of one attribute is not a second attribute.
+  The API skips comments and the content of `script`, `style`, `textarea` and `title` elements.
   Flask uses regular expressions, which can take `data-content` for `content`.
 - The API refuses some addresses that Flask allows.
   Examples are `100.64.0.0/10`, `192.88.99.0/24` and IPv6 addresses outside `2000::/3`, such as `fec0::/10`.
@@ -482,7 +486,8 @@ SDA-B08 must keep this in mind before it removes the Flask host.
 - A redirect to a private address on the fifth request is `502` with `too many redirects`.
   Flask answers `400`, because it checks the address before it counts the request.
 - A host that does not resolve is `400` with `url points to a disallowed destination`, as on Flask.
-- A DNS server that fails or does not answer gives `502` with `failed to fetch url`.
+- A DNS server that fails or does not answer, with no address from the other query, gives `502` with `failed to fetch url`.
+  A malformed host name, such as `a..b.example`, gives `400`.
   Flask gives `400` with `url points to a disallowed destination`.
 
 ## Recent additions

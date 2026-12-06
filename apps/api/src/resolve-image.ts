@@ -55,42 +55,59 @@ export function isPublicAddress(address: string): boolean {
   return false;
 }
 
-/** Every address of `host`, as `dns.lookup` with `all: true` gives them. */
-export type Resolve = (host: string) => Promise<LookupAddress[]>;
+/**
+ * Every address of `host`, as `dns.lookup` with `all: true` gives them. May stop its queries when
+ * `signal` aborts.
+ */
+export type Resolve = (host: string, signal?: AbortSignal) => Promise<LookupAddress[]>;
 
-/** A DNS query that failed for a reason other than "no such name" or "no data". */
+/** No address came back, and a DNS server failed or did not answer. */
 export class DnsFailure extends Error {}
 
 class DisallowedAddress extends Error {}
 
-/** The A and AAAA queries of a `dns.Resolver`. */
-export type DnsQueries = Pick<Resolver, "resolve4" | "resolve6">;
+/** The A and AAAA queries of a `dns.Resolver`, and its `cancel`. */
+export type DnsQueries = Pick<Resolver, "resolve4" | "resolve6" | "cancel">;
 
-const NO_ADDRESS = new Set(["ENOTFOUND", "ENODATA"]);
+const SERVER_FAILURES = new Set([
+  "ETIMEOUT",
+  "ESERVFAIL",
+  "ECONNREFUSED",
+  "EREFUSED",
+  "ECANCELLED",
+]);
+
+type Answer = { addresses: LookupAddress[]; failed: boolean };
 
 const query = (queries: DnsQueries, family: 4 | 6, host: string) =>
-  new Promise<LookupAddress[]>((resolve, reject) => {
-    const answer = (error: NodeJS.ErrnoException | null, addresses: string[]) => {
-      if (!error) resolve(addresses.map((address) => ({ address, family })));
-      else if (NO_ADDRESS.has(error.code ?? "")) resolve([]);
-      else reject(new DnsFailure(`${host}: ${error.code}`));
-    };
+  new Promise<Answer>((resolve) => {
+    const answer = (error: NodeJS.ErrnoException | null, addresses: string[]) =>
+      resolve(
+        error
+          ? { addresses: [], failed: SERVER_FAILURES.has(error.code ?? "") }
+          : { addresses: addresses.map((address) => ({ address, family })), failed: false },
+      );
     if (family === 4) queries.resolve4(host, answer);
     else queries.resolve6(host, answer);
   });
 
 /**
- * A `Resolve` over the A and AAAA queries of `queries`. Rejects with `DnsFailure` when either query
- * fails, and with a plain `Error` when `host` has no address.
+ * A `Resolve` over the A and AAAA queries of `queries`. Returns the addresses of each family that
+ * answered. With no address, rejects with `DnsFailure` when a query got a server failure, timeout
+ * or cancel, else with a plain `Error`. Calls `queries.cancel()` when `signal` aborts.
  */
 export const resolveWith =
   (queries: DnsQueries): Resolve =>
-  async (host) => {
-    const addresses = (
-      await Promise.all([query(queries, 4, host), query(queries, 6, host)])
-    ).flat();
-    if (addresses.length === 0) throw new Error(`${host} has no address`);
-    return addresses;
+  async (host, signal) => {
+    signal?.throwIfAborted();
+    const cancel = () => queries.cancel();
+    signal?.addEventListener("abort", cancel, { once: true });
+    const answers = await Promise.all([query(queries, 4, host), query(queries, 6, host)]);
+    signal?.removeEventListener("abort", cancel);
+    const addresses = answers.flatMap((answer) => answer.addresses);
+    if (addresses.length > 0) return addresses;
+    if (answers.some((answer) => answer.failed)) throw new DnsFailure(`${host}: DNS failed`);
+    throw new Error(`${host} has no address`);
   };
 
 const DNS_TIMEOUT_MS = 2000;
@@ -100,16 +117,24 @@ const DNS_TRIES = 2;
  * `resolveWith` over a new `dns.Resolver` with the name servers of the system at the time of the
  * call. Queries run outside the libuv thread pool, and do not read `/etc/hosts`.
  */
-const systemResolve: Resolve = (host) =>
-  resolveWith(new Resolver({ timeout: DNS_TIMEOUT_MS, tries: DNS_TRIES }))(host);
+const systemResolve: Resolve = (host, signal) =>
+  resolveWith(new Resolver({ timeout: DNS_TIMEOUT_MS, tries: DNS_TRIES }))(host, signal);
 
-/** `work`, or a rejection with the reason of `signal` once it aborts. */
-const until = <T>(signal: AbortSignal, work: Promise<T>) =>
+/**
+ * The result of `work()`, or a rejection with the reason of `signal` once it aborts. Does not call
+ * `work` when `signal` has already aborted.
+ */
+const until = <T>(signal: AbortSignal, work: () => Promise<T>) =>
   new Promise<T>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason as Error);
+      return;
+    }
     const abort = () => reject(signal.reason as Error);
-    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-    if (signal.aborted) abort();
-    else signal.addEventListener("abort", abort, { once: true });
+    signal.addEventListener("abort", abort, { once: true });
+    work()
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", abort));
   });
 
 const FAMILIES: Record<string, number> = { IPv4: 4, IPv6: 6 };
@@ -176,12 +201,35 @@ function readAttributes(html: string, start: number) {
   return { attributes, end: -1 };
 }
 
-/** The attributes of each `<meta>` tag of `html`, in O(n) time. */
+/** The index after the end of the comment or the raw text element at `match`, or -1. */
+function skip(html: string, match: RegExpExecArray) {
+  if (match[0] === "<!--") {
+    const close = html.indexOf("-->", match.index + 4);
+    return close === -1 ? -1 : close + 3;
+  }
+  const { end } = readAttributes(html, match.index + match[0].length);
+  if (end === -1) return -1;
+  const closing = new RegExp(`</${match[1]}`, "gi");
+  closing.lastIndex = end + 1;
+  const close = closing.exec(html);
+  return close ? close.index : -1;
+}
+
+/**
+ * The attributes of each `<meta>` tag of `html`, in O(n) time. Skips comments and the content of
+ * `script`, `style`, `textarea` and `title` elements.
+ */
 function metaTags(html: string) {
   const tags: Map<string, string>[] = [];
-  const opening = /<meta(?=[ \t\n\r\f/>])/gi;
+  const opening = /<!--|<(meta|script|style|textarea|title)(?=[ \t\n\r\f/>])/gi;
   for (let match = opening.exec(html); match; match = opening.exec(html)) {
-    const { attributes, end } = readAttributes(html, match.index + "<meta".length);
+    if (match[1]?.toLowerCase() !== "meta") {
+      const next = skip(html, match);
+      if (next === -1) break;
+      opening.lastIndex = next;
+      continue;
+    }
+    const { attributes, end } = readAttributes(html, match.index + match[0].length);
     if (end === -1) break;
     tags.push(attributes);
     opening.lastIndex = end + 1;
@@ -270,10 +318,10 @@ export function createImageResolver({
   isPublic = isPublicAddress,
   timeoutMs = TIMEOUT_MS,
 }: { resolve?: Resolve; isPublic?: (address: string) => boolean; timeoutMs?: number } = {}) {
-  async function publicAddresses(host: string) {
+  async function publicAddresses(host: string, signal: AbortSignal) {
     const family = isIP(host);
     if (family) return isPublic(host) ? [{ address: host, family }] : null;
-    const addresses = await resolve(host).catch((error: unknown) => {
+    const addresses = await resolve(host, signal).catch((error: unknown) => {
       if (error instanceof DnsFailure) throw error;
       return [];
     });
@@ -282,18 +330,20 @@ export function createImageResolver({
       : null;
   }
 
-  const lookup: LookupFunction = (host, options, callback) => {
-    const refuse = (error: Error) => (options.all ? callback(error, []) : callback(error, ""));
-    const family =
-      typeof options.family === "string" ? FAMILIES[options.family] : options.family || 0;
-    publicAddresses(host).then((checked) => {
-      const addresses = checked?.filter((address) => !family || address.family === family);
-      if (!checked) refuse(new DisallowedAddress(host));
-      else if (!addresses?.length) refuse(new Error(`${host} has no IPv${family} address`));
-      else if (options.all) callback(null, addresses);
-      else callback(null, addresses[0].address, addresses[0].family);
-    }, refuse);
-  };
+  const lookupFor =
+    (signal: AbortSignal): LookupFunction =>
+    (host, options, callback) => {
+      const refuse = (error: Error) => (options.all ? callback(error, []) : callback(error, ""));
+      const family =
+        typeof options.family === "string" ? FAMILIES[options.family] : options.family || 0;
+      publicAddresses(host, signal).then((checked) => {
+        const addresses = checked?.filter((address) => !family || address.family === family);
+        if (!checked) refuse(new DisallowedAddress(host));
+        else if (!addresses?.length) refuse(new Error(`${host} has no IPv${family} address`));
+        else if (options.all) callback(null, addresses);
+        else callback(null, addresses[0].address, addresses[0].family);
+      }, refuse);
+    };
 
   const isPublicLiteral = (url: URL) =>
     isWebUrl(url) && (!isIP(hostOf(url)) || isPublic(hostOf(url)));
@@ -305,13 +355,17 @@ export function createImageResolver({
         return;
       }
       const send = url.protocol === "https:" ? httpsRequest : httpRequest;
-      send(url, { agent: false, lookup, signal, headers: { "User-Agent": USER_AGENT } }, resolve)
+      send(
+        url,
+        { agent: false, lookup: lookupFor(signal), signal, headers: { "User-Agent": USER_AGENT } },
+        resolve,
+      )
         .on("error", reject)
         .end();
     });
 
-  const isPublicUrl = async (url: URL) =>
-    isWebUrl(url) && (await publicAddresses(hostOf(url))) !== null;
+  const isPublicUrl = async (url: URL, signal: AbortSignal) =>
+    isWebUrl(url) && (await publicAddresses(hostOf(url), signal)) !== null;
 
   async function answer(response: IncomingMessage, url: URL, signal: AbortSignal): Promise<Reply> {
     if ((response.statusCode ?? 0) >= 400) {
@@ -325,7 +379,7 @@ export function createImageResolver({
     const found = extractPageImage(await readPage(response));
     if (!found) return failure(404, "could not find an image on this page");
     const image = URL.parse(found, url.href);
-    if (!image || !(await until(signal, isPublicUrl(image))))
+    if (!image || !(await until(signal, () => isPublicUrl(image, signal))))
       return failure(400, "extracted image url points to a disallowed destination");
     return { status: 200, body: { resolved_url: withoutCredentials(image).href } };
   }

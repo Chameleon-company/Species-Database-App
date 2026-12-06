@@ -1,3 +1,5 @@
+import { Resolver } from "node:dns";
+import { createSocket } from "node:dgram";
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -114,6 +116,38 @@ describe("extractPageImage", () => {
       '<meta property="og:image" content="/w&#x110000;&#xDFFF;&APOS;.jpg">',
       "/w\ufffd\ufffd&APOS;.jpg",
     ],
+    [
+      '<meta property="og:image" content="/x&#00000047;&#x00000041;&#99999999999999999999;.jpg">',
+      "/x/A\ufffd.jpg",
+    ],
+    ['<meta property="og:image" content="/y.jpg?a=1&amp b=2&#150;">', "/y.jpg?a=1&amp b=2\u0096"],
+    [
+      '<!-- <meta property="og:image" content="/old.jpg"> --><meta property="og:image" content="/z1.jpg">',
+      "/z1.jpg",
+    ],
+    ['<!-- <meta content="x --><meta property="og:image" content="/z2.jpg">', "/z2.jpg"],
+    [
+      `<script>var s = '<meta property="og:image" content="/old.jpg">';</script><meta property="og:image" content="/z3.jpg">`,
+      "/z3.jpg",
+    ],
+    [
+      `<SCRIPT type="text/javascript">a = "</SCRIPT><meta property="og:image" content="/z4.jpg">`,
+      "/z4.jpg",
+    ],
+    [
+      '<style>a::after { content: "<meta" }</style><meta property="og:image" content="/z5.jpg">',
+      "/z5.jpg",
+    ],
+    [
+      '<title>"<meta property=og:image content=/old.jpg></title><meta property="og:image" content="/z6.jpg">',
+      "/z6.jpg",
+    ],
+    ['<textarea>"</textarea><meta property="og:image" content="/z7.jpg">', "/z7.jpg"],
+    ['<scripts><meta property="og:image" content="/z8.jpg">', "/z8.jpg"],
+    [
+      `<script data-x="</script>"><meta property="og:image" content="/old.jpg"></script><meta property="og:image" content="/z9.jpg">`,
+      "/z9.jpg",
+    ],
   ])("finds the image in %s", (html, image) => {
     expect(extractPageImage(html)).toBe(image);
   });
@@ -131,6 +165,13 @@ describe("extractPageImage", () => {
     megabyteOf("<meta a='"),
     `<meta ${megabyteOf(" a=b")}>`,
     `<meta property="og:image" content="${megabyteOf("&#x41;&amp;")}">`,
+    `<meta property="og:image" content="&#${"1".repeat(1024 * 1024)}">`,
+    `<meta property="og:image" content="&#x${"a".repeat(1024 * 1024)}">`,
+    `<meta property="og:image" content="${megabyteOf("&#1")}">`,
+    megabyteOf("<!--"),
+    megabyteOf("<script>"),
+    megabyteOf("<script></script>"),
+    megabyteOf("<title><meta "),
   ])("reads a hostile page of 1 MB in under 2 seconds (%#)", (page) => {
     const started = performance.now();
     extractPageImage(page);
@@ -147,6 +188,8 @@ describe("extractPageImage", () => {
     `<meta property="og:image" content="/a.jpg><meta property='og:image' content='/b.jpg'>`,
     '<meta property="og:image" content="/a.jpg"',
     '<meta\u00a0 property="og:image" content="/a.jpg">',
+    '<!-- <meta property="og:image" content="/a.jpg">',
+    '<script><meta property="og:image" content="/a.jpg">',
   ])("finds nothing in %s", (html) => {
     expect(extractPageImage(html)).toBeNull();
   });
@@ -533,6 +576,7 @@ describe("resolveWith", () => {
         done(v4[0] ? Object.assign(new Error(v4[0]), { code: v4[0] }) : null, v4[1]),
       resolve6: (_: string, done: (error: unknown, addresses: string[]) => void) =>
         done(v6[0] ? Object.assign(new Error(v6[0]), { code: v6[0] }) : null, v6[1]),
+      cancel: () => {},
     }) as unknown as DnsQueries;
 
   it("merges the A and AAAA answers with their families", async () => {
@@ -546,8 +590,10 @@ describe("resolveWith", () => {
   it.each([
     [[null, ["192.0.2.1"]], ["ENODATA", []], [{ address: "192.0.2.1", family: 4 }]],
     [["ENODATA", []], [null, ["2001:db8::1"]], [{ address: "2001:db8::1", family: 6 }]],
+    [["ETIMEOUT", []], [null, ["2001:db8::1"]], [{ address: "2001:db8::1", family: 6 }]],
+    [[null, ["192.0.2.1"]], ["ESERVFAIL", []], [{ address: "192.0.2.1", family: 4 }]],
   ] as [Answer, Answer, unknown][])(
-    "returns one family when the other has no data (%#)",
+    "returns the family that answered (%#)",
     async (v4, v6, expected) => {
       expect(await resolveWith(queries(v4, v6))("a.test")).toEqual(expected);
     },
@@ -562,6 +608,10 @@ describe("resolveWith", () => {
       ["ENODATA", []],
       [null, []],
     ],
+    [
+      ["EBADNAME", []],
+      ["EBADNAME", []],
+    ],
   ] as [Answer, Answer][])("rejects a host with no address (%#)", async (v4, v6) => {
     const error = await resolveWith(queries(v4, v6))("a.test").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(Error);
@@ -571,18 +621,112 @@ describe("resolveWith", () => {
   it.each([
     [
       ["ETIMEOUT", []],
-      [null, ["2001:db8::1"]],
+      ["ENODATA", []],
     ],
     [
-      [null, ["192.0.2.1"]],
+      ["ENOTFOUND", []],
       ["ESERVFAIL", []],
     ],
     [
       ["ECONNREFUSED", []],
       ["ECONNREFUSED", []],
     ],
-  ] as [Answer, Answer][])("rejects with DnsFailure when a query fails (%#)", async (v4, v6) => {
-    await expect(resolveWith(queries(v4, v6))("a.test")).rejects.toBeInstanceOf(DnsFailure);
+    [
+      ["EREFUSED", []],
+      ["EREFUSED", []],
+    ],
+  ] as [Answer, Answer][])(
+    "rejects with DnsFailure when no address came back and a server failed (%#)",
+    async (v4, v6) => {
+      await expect(resolveWith(queries(v4, v6))("a.test")).rejects.toBeInstanceOf(DnsFailure);
+    },
+  );
+});
+
+describe("resolveWith over a real dns.Resolver", () => {
+  const RCODES: Record<string, number> = { "missing.test": 3, "broken.test": 2 };
+  const RECORDS: Record<string, Record<number, number[]>> = {
+    "both.test": {
+      1: [192, 0, 2, 7],
+      28: [0x20, 0x01, 0x0d, 0xb8, ...Array<number>(11).fill(0), 7],
+    },
+    "v4only.test": { 1: [192, 0, 2, 8] },
+  };
+  const dns = createSocket("udp4");
+  let server = "";
+
+  beforeAll(async () => {
+    dns.on("message", (query, from) => {
+      let at = 12;
+      const labels: string[] = [];
+      while (query[at] !== 0) {
+        labels.push(query.subarray(at + 1, at + 1 + query[at]).toString());
+        at += query[at] + 1;
+      }
+      const name = labels.join(".").toLowerCase();
+      if (name === "silent.test") return;
+      const type = query.readUInt16BE(at + 1);
+      const question = query.subarray(12, at + 5);
+      const data = RECORDS[name]?.[type];
+      const header = Buffer.alloc(12);
+      query.copy(header, 0, 0, 2);
+      header.writeUInt16BE(0x8180 | (RCODES[name] ?? 0), 2);
+      header.writeUInt16BE(1, 4);
+      header.writeUInt16BE(data ? 1 : 0, 6);
+      const record = data
+        ? Buffer.concat([
+            Buffer.from([0xc0, 0x0c, 0, type, 0, 1, 0, 0, 0, 60, 0, data.length]),
+            Buffer.from(data),
+          ])
+        : Buffer.alloc(0);
+      dns.send(Buffer.concat([header, question, record]), from.port, from.address);
+    });
+    await new Promise<void>((done) => dns.bind(0, "127.0.0.1", done));
+    server = `127.0.0.1:${dns.address().port}`;
+  });
+  afterAll(() => dns.close());
+
+  const resolveLocal = () => {
+    const resolver = new Resolver({ timeout: 200, tries: 1 });
+    resolver.setServers([server]);
+    return resolveWith(resolver);
+  };
+
+  it("returns the A and AAAA records with their families", async () => {
+    expect(await resolveLocal()("both.test")).toEqual([
+      { address: "192.0.2.7", family: 4 },
+      { address: "2001:db8::7", family: 6 },
+    ]);
+  });
+
+  it("returns the A record of a host with no AAAA record", async () => {
+    expect(await resolveLocal()("v4only.test")).toEqual([{ address: "192.0.2.8", family: 4 }]);
+  });
+
+  it.each(["missing.test", "a..b.test", `${"x".repeat(70)}.test`])(
+    "rejects %s as a host with no address",
+    async (host) => {
+      const error = await resolveLocal()(host).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(DnsFailure);
+    },
+  );
+
+  it.each(["broken.test", "silent.test"])("rejects %s with DnsFailure", async (host) => {
+    await expect(resolveLocal()(host)).rejects.toBeInstanceOf(DnsFailure);
+  });
+
+  it("cancels the queries when the signal aborts", async () => {
+    const started = performance.now();
+    const controller = new AbortController();
+    const lookup = resolveLocal()("silent.test", controller.signal);
+    setTimeout(() => controller.abort(), 20);
+    await expect(lookup).rejects.toBeInstanceOf(DnsFailure);
+    expect(performance.now() - started).toBeLessThan(150);
+  });
+
+  it("rejects at once when the signal has already aborted", async () => {
+    await expect(resolveLocal()("both.test", AbortSignal.abort())).rejects.toThrow();
   });
 });
 
