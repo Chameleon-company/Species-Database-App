@@ -320,16 +320,20 @@ function trimControls(text: string) {
 
 /**
  * The decoded and trimmed `content` of the first meta tag for the first key of `IMAGE_KEYS`, or
- * `null`. Skips a tag whose `content` is blank after decoding. A tag has a key in its decoded
- * `property` or `name`. Attribute names and keys match without case. Values may be quoted or
+ * `null`. Skips a tag whose `content` is blank after decoding. A tag has a key when the key is one
+ * of the whitespace-separated words of its decoded `property` or `name`. Attribute names and keys match without case. Values may be quoted or
  * not. Runs in O(n) time.
  */
 export function extractPageImage(html: string): string | null {
   const links = metaTags(html).flatMap((tag) => {
     const link = trimControls(decodeEntities(tag.get("content") ?? ""));
     if (!link) return [];
-    const keys = [tag.get("property"), tag.get("name")].map((key) =>
-      key === undefined ? undefined : decodeEntities(key).toLowerCase(),
+    const keys = [tag.get("property"), tag.get("name")].flatMap((key) =>
+      key === undefined
+        ? []
+        : decodeEntities(key)
+            .toLowerCase()
+            .split(/[ \t\n\r\f]+/),
     );
     return [{ keys, link }];
   });
@@ -421,7 +425,7 @@ export function createImageResolver({
       response.destroy();
       return failure(502, "failed to fetch url");
     }
-    if ((response.headers["content-type"] ?? "").trimStart().toLowerCase().startsWith("image/")) {
+    if ((response.headers["content-type"] ?? "").toLowerCase().startsWith("image/")) {
       response.destroy();
       return { status: 200, body: { resolved_url: url.href } };
     }
