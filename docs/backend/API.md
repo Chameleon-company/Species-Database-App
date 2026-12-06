@@ -497,6 +497,7 @@ SDA-B08 must keep this in mind before it removes the Flask host.
   Flask uses regular expressions, which can take `data-content` for `content`.
 - The API reads more image keys, and reads each key from `property` or `name`.
   Flask reads only `og:image` from `property` and `twitter:image` from `name`.
+  For example, Flask finds no image on a page that has only `<meta name="og:image">`.
 - The API refuses some addresses that Flask allows.
   Examples are `100.64.0.0/10`, `192.88.99.0/24` and IPv6 addresses outside `2000::/3`, such as `fec0::/10`.
 - The API does not read `/etc/hosts`.

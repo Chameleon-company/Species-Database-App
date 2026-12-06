@@ -269,6 +269,13 @@ describe("extractPageImage", () => {
       '/k12.jpg?a=&/b=">&"<>/&',
     ],
     ['<meta property="og:image" content="/k13.jpg?&aposx&apos">', "/k13.jpg?&aposx&apos"],
+    ['<meta property="og:image" content="&#32;/k14.jpg&#10;&#x1;">', "/k14.jpg"],
+    [
+      '<meta property="og:image" content="&#1;&#x0B;"><meta name="twitter:image" content="/k15.jpg">',
+      "/k15.jpg",
+    ],
+    ['<meta property="og&#58;image" content="/k16.jpg">', "/k16.jpg"],
+    ['<meta property="og:image" content="&#1;/k17.jpg">', "/k17.jpg"],
   ])("finds the image in %s", (html, image) => {
     expect(extractPageImage(html)).toBe(image);
   });
@@ -297,6 +304,8 @@ describe("extractPageImage", () => {
     megabyteOf("<a "),
     megabyteOf("<a>"),
     megabyteOf('<a b="x">'),
+    `<meta property="og:image" content="x${" ".repeat(1024 * 1024)}x">`,
+    `<meta property="og:image" content="x${"&#32;".repeat(200_000)}x">`,
     megabyteOf("</a "),
     megabyteOf("</a>"),
     megabyteOf("</a b='"),

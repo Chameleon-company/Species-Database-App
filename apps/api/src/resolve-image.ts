@@ -306,20 +306,31 @@ const IMAGE_KEYS = [
   "twitter:image",
 ];
 
-/** `text` without ASCII whitespace at its start and end, as HTML and URL parsing trim. */
-const trimAscii = (text: string) => text.replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, "");
+/**
+ * `text` without the C0 controls and spaces (U+0000 to U+0020) at its start and end, as URL
+ * parsing trims. O(n) time.
+ */
+function trimControls(text: string) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text.charCodeAt(start) <= 0x20) start++;
+  while (end > start && text.charCodeAt(end - 1) <= 0x20) end--;
+  return text.slice(start, end);
+}
 
 /**
  * The decoded and trimmed `content` of the first meta tag for the first key of `IMAGE_KEYS`, or
- * `null`. Skips a tag whose `content` is blank after decoding. A tag has a key in its `property`
- * or its `name`. Attribute names and keys match without case. Values may be quoted or not. Runs
+ * `null`. Skips a tag whose `content` is blank after decoding. A tag has a key in its decoded
+ * `property` or `name`. Attribute names and keys match without case. Values may be quoted or not. Runs
  * in O(n) time.
  */
 export function extractPageImage(html: string): string | null {
   const links = metaTags(html).flatMap((tag) => {
-    const link = trimAscii(decodeEntities(tag.get("content") ?? ""));
+    const link = trimControls(decodeEntities(tag.get("content") ?? ""));
     if (!link) return [];
-    const keys = [tag.get("property"), tag.get("name")].map((key) => key?.toLowerCase());
+    const keys = [tag.get("property"), tag.get("name")].map((key) =>
+      key === undefined ? undefined : decodeEntities(key).toLowerCase(),
+    );
     return [{ keys, link }];
   });
   for (const key of IMAGE_KEYS) {
