@@ -258,6 +258,29 @@ PostgreSQL then cancels one of the two, and that write fails with an error.
 To roll back, deploy the API that writes the changelog first, then run the 004 rollback.
 The changelog rows stay.
 
+## Applying 005
+
+005 adds `users.auth_user_id` (SDA-B05).
+The Hono API looks an admin up by that Supabase Auth user id on every admin request.
+It adds an empty column and changes no row.
+Flask does not read the column, so Flask sign-in is not affected.
+
+Apply 005 before you deploy the Hono API that reads the column.
+Until it is applied, a Hono admin request fails with 503, because the lookup names a missing column.
+After 005 no admin is linked, so none can use the Hono API until the linking step in `docs/backend/ADMIN_LINKING.md` is done.
+
+Steps:
+
+1. Run the 005 file in the SQL editor.
+2. Check that this query returns 1:
+   `select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = 'auth_user_id';`
+3. Check that this query returns 1:
+   `select count(*) from pg_constraint where conrelid = 'public.users'::regclass and conname = 'users_auth_user_id_key';`
+4. Link the existing admins with `docs/backend/ADMIN_LINKING.md`.
+
+To roll back, deploy a Hono API that does not read the column first, then run the 005 rollback.
+The rollback drops the column, so the links are lost.
+
 ## Migration log
 
 | # | Description | Applied to dev | Applied to shared/prod |
@@ -266,6 +289,7 @@ The changelog rows stay.
 | 002 | Enable RLS on every public table and revoke `anon` and `authenticated` access in `public` | 2026-11-14 | not yet |
 | 003 | Merge the orphan `species_tet` rows and require an English row for each Tetum row | 2026-11-14. Dev rolled back an earlier draft of 003 first | not yet |
 | 004 | Record species and media changes in `changelog` with triggers | not yet | not yet |
+| 005 | Add `users.auth_user_id` to link an admin to a Supabase Auth user | not yet | not yet |
 
 Snapshot matches with prod, newest last.
 Add a line each time you match `TableSchema.sql` to prod again.

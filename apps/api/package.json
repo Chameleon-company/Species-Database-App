@@ -7,12 +7,14 @@
     "dev": "node --env-file-if-exists=../../.env --watch src/server.ts",
     "start": "node src/server.ts",
     "build": "tsc --noEmit",
+    "link-admins": "node scripts/link-admins.ts",
     "test": "vitest run"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "drizzle-orm": "0.45.4",
     "hono": "^4.13.17",
+    "jose": "^6.2.19",
     "postgres": "^4.1.1"
   },
   "devDependencies": {

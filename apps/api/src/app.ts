@@ -5,7 +5,7 @@ import type { Db } from "./db.ts";
 import { media, species_en } from "./db/schema.ts";
 import { failure, send, withObject } from "./json.ts";
 import { deleteMedia, updateMedia } from "./media.ts";
-import { requireAdmin } from "./require-admin.ts";
+import { createRequireAdmin, requireAdmin, type AdminAuth } from "./require-admin.ts";
 import type { ImageResolver } from "./resolve-image.ts";
 import { createSpecies, deleteSpecies, updateSpecies } from "./species.ts";
 import type { Storage } from "./storage.ts";
@@ -51,7 +51,9 @@ const idOf = (c: Context) => {
 
 /**
  * The API as a runtime-neutral Hono app. Adapters such as server.ts serve it.
- * `guardAdmin` runs before each admin route. Only tests replace it. Without `storage`, a file
+ * `guardAdmin` runs before each admin route. Only tests replace it. By default it checks a
+ * Supabase Auth session against `auth` (see createRequireAdmin), and without `auth` it refuses
+ * every request with 401. Without `storage`, a file
  * upload answers 503. One upload runs at a time, because its file is in memory. Without
  * `resolveImage`, `/api/resolve-image` answers 503, and without `privacyPage`, `/privacy` does.
  */
@@ -59,13 +61,15 @@ export function createApp({
   db,
   corsOrigins = [],
   storage = null,
-  guardAdmin = requireAdmin,
+  auth = null,
+  guardAdmin = auth ? createRequireAdmin(db, auth) : requireAdmin,
   resolveImage = null,
   privacyPage = null,
 }: {
   db: Db;
   corsOrigins?: string[];
   storage?: Storage | null;
+  auth?: AdminAuth | null;
   guardAdmin?: MiddlewareHandler;
   resolveImage?: ImageResolver | null;
   privacyPage?: string | null;

@@ -264,12 +264,24 @@ Two more points for a client of these routes:
 
 - The `400` text of `/api/species/incremental` is `sicne_version required`, with the typo.
   A client can match it.
-- A valid Flask admin token does not work here, because the Hono API checks no session.
+- A Flask admin token does not work here.
   It answers `401` with `invalid token`.
+  Send a Supabase Auth access token as `Authorization: Bearer <token>` instead.
 
-Every admin route on the Hono API goes through `requireAdmin` in `apps/api/src/require-admin.ts`.
-It refuses each request with `401`, and the error is `missing admin token` or `invalid token`.
-No token opens it.
+Every admin route on the Hono API goes through `requireAdmin` in `apps/api/src/require-admin.ts` (SDA-B05).
+The token must be signed with ES256 by the Supabase project's key, from the project's issuer, for the `authenticated` audience, and not expired.
+The API then looks the caller up in `public.users` by `auth_user_id` on every request, so a change to `is_active` applies on the next request.
+The role and the active flag are never read from the token.
+
+| Status | Error | When |
+| --- | --- | --- |
+| `401` | `missing admin token` | No `Authorization` header |
+| `401` | `invalid token` | The header is not `Bearer <token>`, or the token is expired, badly signed, from another issuer or audience, or not ES256 |
+| `403` | `admin access required` | A valid token for a user who is not linked, not an admin, or not active |
+| `503` | `admin sign-in is unavailable` | The signing keys or the database could not be reached |
+
+When `SUPABASE_URL` is not set, every admin route answers `401`.
+How the existing admins are linked is in [`ADMIN_LINKING.md`](ADMIN_LINKING.md).
 
 ## Write routes on the Hono API
 
