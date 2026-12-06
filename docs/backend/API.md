@@ -5,6 +5,7 @@ Flask API for the Rai Matak Species Guide. Base URL in local development is `htt
 The new Hono API in `apps/api` runs at `http://127.0.0.1:3000` in local development.
 It serves `/api/health` and `/health`.
 It also serves the [read routes](#read-routes-on-the-hono-api) and the [write routes](#write-routes-on-the-hono-api).
+It also serves the [image link check and the privacy page](#image-link-check-and-privacy-page-on-the-hono-api).
 Every other route is on Flask only.
 
 This document describes the API as it stands on the `backend` branch, which is `master` plus the six features listed under [Recent additions](#recent-additions).
@@ -399,37 +400,66 @@ BMP, TIFF, ICO, JPEG 2000, PSD and AVIF images are `415` on both.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/api/resolve-image?url=<url>` | Admin | The image behind a link: the link itself for an image, or the og:image or twitter:image of a page |
+| GET | `/api/resolve-image?url=<url>` | Admin | Finds the image behind a link |
 | GET | `/privacy` | Public | The privacy policy page |
 
-`apps/api/src/resolve-image.ts` holds the image check.
-It fetches only http and https URLs, from hosts whose every address is public.
-The socket connects to the same addresses that the check passed, so a DNS change between the check and the request cannot reach a private address.
-Node skips a custom DNS lookup for an IP address in the URL, so the check tests that address before the request.
-The check runs again for each redirect, and the API makes at most 5 requests.
-The image URL found in a page passes the same check.
+For an image link, `/api/resolve-image` returns the link.
+For a page, it returns the og:image of the page, or else the twitter:image.
 
-An IPv4 address is public outside the IANA special-purpose blocks, multicast and `240.0.0.0/4`.
-An IPv6 address is public in `2000::/3`, outside `2001::/23`, `2001:db8::/32`, `2002::/16` and `3fff::/20`.
-IPv4-mapped, NAT64, unique local and link-local IPv6 addresses are outside `2000::/3`, so they are not public.
+`apps/api/src/resolve-image.ts` holds the image check.
+It fetches only http and https URLs.
+It fetches only from a host whose every address is public.
+The socket connects to the same addresses that the check passed.
+A DNS change between the check and the request thus cannot reach a private address.
+Node skips a custom DNS lookup for an IP address in the URL.
+The check tests such an address before the request.
+The check runs again for each redirect.
+The API makes at most 5 requests for one call.
+The image URL in a page passes the same check.
+
+An IPv4 address is public when it is outside the IANA special-purpose blocks.
+Multicast and `240.0.0.0/4` are not public.
+An IPv6 address is public when it is in `2000::/3`.
+`2001::/23`, `2001:db8::/32`, `2002::/16` and `3fff::/20` are not public.
+IPv4-mapped, NAT64, unique local and link-local IPv6 addresses are outside `2000::/3`.
+
+Each request stops after 6 seconds.
+That limit covers the response body and the check of the page image.
+One call makes up to 5 requests, and can thus take up to 30 seconds.
+The route has no limit on calls at the same time, as on Flask.
+Only an admin can call it.
 
 `apps/api/src/privacy.html` is the one copy of the privacy page.
 Flask serves the same file until SDA-B08 removes Flask.
-The formatter skips it, so both APIs serve the page byte for byte.
+The formatter skips the file.
+Both APIs thus send the same body, but not the same headers.
+The Hono API reads the file once, at start.
+The field app links to `/privacy` on the Flask host.
+That link moves to the Hono host when SDA-B07 moves the API address.
 
 ### Differences from Flask
 
-- Each request stops after 6 seconds, body included.
-  Flask uses a 6 second connect and read timeout.
-- The API reads a page up to 1 MB and searches only that part.
-  Flask reads all of it.
+- Each request stops after 6 seconds, from the request to the end of the checks.
+  Flask has a 6 second limit to connect and a 6 second limit for each read.
+- The API reads a page up to 1 MB, and searches only that part.
+  Flask reads all of the page.
+- The API finds the meta tags with a scan that takes a time in proportion to the page size.
+  The Flask regular expressions can run for minutes on a hostile page.
 - A failed request is `502` with `failed to fetch url`.
   Flask adds the exception text.
-- `&amp;` in the page image link becomes `&`.
-  Flask returns the link with `&amp;`.
-- `resolved_url` is the URL in its normal form, for example with a `/` after the host.
+- A response with a status of 400 or more is `502` with `failed to fetch url`.
+  Flask uses the error page, and can return the image of that page.
+- The API drops a user name and password from the URL.
+  Flask sends them to the host.
+- The API decodes character references in the page image link, such as `&amp;`.
+  Flask returns the link as the page has it.
+- An attribute name matches only as a full name.
+  Flask also takes `data-content` for `content`.
+- `resolved_url` is the URL in its normal form.
+  For example, it has a `/` after the host.
 - A redirect to a private address on the fifth request is `502` with `too many redirects`.
   Flask answers `400`, because it checks the address before it counts the request.
+- A host that does not resolve is `400` with `url points to a disallowed destination`, as on Flask.
 
 ## Recent additions
 

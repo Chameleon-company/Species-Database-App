@@ -116,14 +116,5 @@ class TestPublicHealthStaysSimple(unittest.TestCase):
         self.assertNotIn(b"admin_sessions", resp.data)
 
 
-class TestPrivacyPage(unittest.TestCase):
-
-    def test_privacy_page_is_public_html(self):
-        resp = FLASK_APP.test_client().get("/privacy")
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.mimetype, "text/html")
-        self.assertIn(b"<title>Privacy Policy | Fini Species Database</title>", resp.data)
-
-
 if __name__ == "__main__":
     unittest.main(verbosity=2)

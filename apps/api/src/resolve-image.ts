@@ -108,15 +108,12 @@ function metaTags(html: string) {
 /** The first non-empty quoted value of the attribute `name` in `tag`, or `null`, in O(n) time. */
 function quotedValue(tag: string, name: string) {
   const attribute = new RegExp(`(?<=[\\s"'/])${name}=`, "gi");
-  const unclosed = new Set<string>();
   for (let match = attribute.exec(tag); match; match = attribute.exec(tag)) {
     const start = attribute.lastIndex;
     const quote = tag[start];
-    if ((quote !== '"' && quote !== "'") || unclosed.has(quote)) continue;
+    if (quote !== '"' && quote !== "'") continue;
     const end = tag.indexOf(quote, start + 1);
-    if (end === -1) unclosed.add(quote);
-    else if (end > start + 1) return tag.slice(start + 1, end);
-    else attribute.lastIndex = end + 1;
+    if (end > start + 1) return tag.slice(start + 1, end);
   }
   return null;
 }
