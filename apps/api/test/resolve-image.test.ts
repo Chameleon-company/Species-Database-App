@@ -66,6 +66,17 @@ describe("extractPageImage", () => {
     ['<meta name="twitter:image" content="/c.jpg">', "/c.jpg"],
     ['<meta content="/d.jpg" name="twitter:image">', "/d.jpg"],
     ['<meta property="og:image" content="/e.jpg?a=1&amp;b=2">', "/e.jpg?a=1&b=2"],
+    ['<meta property="og:image" content="/f.jpg?a=1&#38;b=2&#x26;c=&quot;">', '/f.jpg?a=1&b=2&c="'],
+    ['<meta property="og:image" content="/it\'s.jpg">', "/it's.jpg"],
+    ['<meta data-content="/wrong.jpg" property="og:image" content="/right.jpg">', "/right.jpg"],
+    [
+      '<meta data-property="og:image" content="/wrong.jpg"><meta property="og:image" content="/g.jpg">',
+      "/g.jpg",
+    ],
+    [
+      '<metadata property="og:image" content="/wrong.jpg"><meta property="og:image" content="/h.jpg">',
+      "/h.jpg",
+    ],
     [
       '<meta name="twitter:image" content="/t.jpg"><meta property="og:image" content="/o.jpg">',
       "/o.jpg",
@@ -74,20 +85,25 @@ describe("extractPageImage", () => {
     expect(extractPageImage(html)).toBe(image);
   });
 
-  it.each(["<meta ", '<meta property="og:image" ', '<meta content="x" ', "<meta> "])(
-    "reads 1 MB of %j in under a second",
-    (unit) => {
-      const started = performance.now();
-      extractPageImage(unit.repeat(Math.ceil((1024 * 1024) / unit.length)));
-      expect(performance.now() - started).toBeLessThan(1000);
-    },
-  );
+  const megabyteOf = (unit: string) => unit.repeat(Math.ceil((1024 * 1024) / unit.length));
 
-  it("skips a tag over 2 KB", () => {
-    const long = `<meta property="og:image" content="/long.jpg" data-x="${"x".repeat(2048)}">`;
-    expect(extractPageImage(`${long}<meta property="og:image" content="/short.jpg">`)).toBe(
-      "/short.jpg",
-    );
+  it.each([
+    megabyteOf("<meta "),
+    `${megabyteOf("<meta ")}>`,
+    megabyteOf('<meta property="og:image" '),
+    `${megabyteOf('<meta property="og:image" ')}>`,
+    `<meta ${megabyteOf(' content="')}>`,
+    `<meta ${megabyteOf(" content=content=")}>`,
+    megabyteOf("<meta> "),
+  ])("reads a hostile page of 1 MB in under a second (%#)", (page) => {
+    const started = performance.now();
+    extractPageImage(page);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("reads a tag of any length", () => {
+    const image = `/signed.jpg?token=${"x".repeat(4096)}`;
+    expect(extractPageImage(`<meta property="og:image" content="${image}">`)).toBe(image);
   });
 
   it("finds nothing in a page without the tags", () => {
@@ -113,6 +129,7 @@ const NAMES: Record<string, string[]> = {
   "metadata.test": ["169.254.169.254"],
   "ipv6.test": ["::1"],
   "mixed.test": [SITE, "10.0.0.1"],
+  "odd.test": ["odd"],
 };
 
 const fakeResolve: Resolve = async (host) => {
@@ -226,6 +243,83 @@ describe("createImageResolver", () => {
     });
   });
 
+  it.each([301, 302, 303, 307, 308])("follows a %i redirect", async (status) => {
+    const from = await serve((req, res) =>
+      req.url === "/new"
+        ? html('<meta property="og:image" content="/img.png">')(req, res)
+        : redirect("/new", status)(req, res),
+    );
+    expect(await resolveImage(`http://site.test:${from}/old`)).toEqual({
+      status: 200,
+      body: { resolved_url: `http://site.test:${from}/img.png` },
+    });
+  });
+
+  it("refuses a redirect to a Location that is not a URL", async () => {
+    const from = await serve(redirect("http://["));
+    expect(await resolveImage(`http://site.test:${from}/`)).toEqual({
+      status: 400,
+      body: { error: "redirect points to a disallowed destination" },
+    });
+  });
+
+  it.each([404, 500])(
+    "answers 502 for a page with status %i, even with an image",
+    async (status) => {
+      const from = await serve((_, res) => {
+        res.writeHead(status, { "Content-Type": "text/html" });
+        res.end('<meta property="og:image" content="/logo.png">');
+      });
+      expect(await resolveImage(`http://site.test:${from}/`)).toEqual({
+        status: 502,
+        body: { error: "failed to fetch url" },
+      });
+    },
+  );
+
+  it("drops a user name and password from the URL", async () => {
+    let authorization: string | undefined = "not seen";
+    const from = await serve((req, res) => {
+      authorization = req.headers.authorization;
+      res.writeHead(200, { "Content-Type": "image/png" });
+      res.end();
+    });
+    expect(await resolveImage(`http://user:secret@site.test:${from}/a.png`)).toEqual({
+      status: 200,
+      body: { resolved_url: `http://site.test:${from}/a.png` },
+    });
+    expect(authorization).toBeUndefined();
+  });
+
+  it("answers 502 with no error detail when the address check throws", async () => {
+    const throwing = createImageResolver({
+      resolve: fakeResolve,
+      isPublic: (address) => {
+        if (address === "odd") throw new Error("odd address");
+        return address === SITE;
+      },
+    });
+    expect(await throwing(`http://odd.test:${port}/`)).toEqual({
+      status: 502,
+      body: { error: "failed to fetch url" },
+    });
+  });
+
+  it("stops the page image check at the timeout", async () => {
+    const from = await serve(html('<meta property="og:image" content="http://slow.test/a.jpg">'));
+    const slow = createImageResolver({
+      resolve: (host) => (host === "slow.test" ? new Promise(() => {}) : fakeResolve(host)),
+      isPublic: (address) => address === SITE,
+      timeoutMs: 300,
+    });
+    const started = Date.now();
+    expect(await slow(`http://site.test:${from}/`)).toEqual({
+      status: 502,
+      body: { error: "failed to fetch url" },
+    });
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it("follows a relative redirect", async () => {
     const from = await serve((req, res) =>
       req.url === "/new"
@@ -304,25 +398,34 @@ describe("createImageResolver", () => {
     });
   });
 
-  it("reads a page only up to 1 MB", async () => {
-    const tag = '<meta property="og:image" content="/late.jpg">';
+  it.each([
+    [1024 * 1024 - 100, 200],
+    [1024 * 1024, 404],
+  ])("reads a page only up to 1 MB (tag after %i bytes)", async (offset, status) => {
+    const from = await serve(
+      html(`${"x".repeat(offset)}<meta property="og:image" content="/late.jpg">`),
+    );
+    expect((await resolveImage(`http://site.test:${from}/`)).status).toBe(status);
+  });
+
+  it("stops reading a long page", async () => {
     let sent = 0;
+    let closed = false;
     const from = await serve((_, res) => {
       res.writeHead(200, { "Content-Type": "text/html" });
+      res.on("close", () => (closed = true));
       const chunk = "x".repeat(64 * 1024);
       const write = () => {
-        while (sent < 64 * 1024 * 1024) {
+        while (!closed && sent < 64 * 1024 * 1024) {
           sent += chunk.length;
           if (!res.write(chunk)) return void res.once("drain", write);
         }
-        res.end(tag);
+        res.end();
       };
       write();
     });
-    expect(await resolveImage(`http://site.test:${from}/`)).toEqual({
-      status: 404,
-      body: { error: "could not find an image on this page" },
-    });
+    expect((await resolveImage(`http://site.test:${from}/`)).status).toBe(404);
+    await expect.poll(() => closed).toBe(true);
     expect(sent).toBeLessThan(64 * 1024 * 1024);
   });
 
@@ -346,6 +449,20 @@ describe("createImageResolver", () => {
       body: { error: "failed to fetch url" },
     });
   });
+});
+
+describe("createImageResolver with the system resolver", () => {
+  const resolveWithDns = createImageResolver({ timeoutMs: 2000 });
+
+  it.each(["http://localhost:9/", "http://localhost./", "http://127.0.0.1:9/"])(
+    "refuses %s",
+    async (url) => {
+      expect(await resolveWithDns(url)).toEqual({
+        status: 400,
+        body: { error: "url points to a disallowed destination" },
+      });
+    },
+  );
 });
 
 describe("GET /api/resolve-image", () => {

@@ -53,7 +53,7 @@ const idOf = (c: Context) => {
  * The API as a runtime-neutral Hono app. Adapters such as server.ts serve it.
  * `guardAdmin` runs before each admin route. Only tests replace it. Without `storage`, a file
  * upload answers 503. One upload runs at a time, because its file is in memory. Without
- * `resolveImage`, `/api/resolve-image` answers 503. Without `privacyPage`, `/privacy` answers 404.
+ * `resolveImage`, `/api/resolve-image` answers 503, and without `privacyPage`, `/privacy` does.
  */
 export function createApp({
   db,
@@ -82,7 +82,11 @@ export function createApp({
 
   app.get("/api/health", (c) => c.json({ status: "ok" }));
 
-  if (privacyPage !== null) app.get("/privacy", (c) => c.html(privacyPage));
+  app.get("/privacy", (c) =>
+    privacyPage === null
+      ? c.json({ error: "privacy page is not configured" }, 503)
+      : c.html(privacyPage),
+  );
 
   app.get("/health", async (c) => {
     try {

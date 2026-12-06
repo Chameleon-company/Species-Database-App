@@ -33,8 +33,10 @@ describe("GET /privacy", () => {
     expect(await res.text()).toBe("<title>Privacy</title>");
   });
 
-  it("answers 404 when the app has no page", async () => {
-    expect((await app.request("/privacy")).status).toBe(404);
+  it("answers 503 when the app has no page", async () => {
+    const res = await app.request("/privacy");
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "privacy page is not configured" });
   });
 });
 
