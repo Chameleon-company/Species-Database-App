@@ -78,11 +78,14 @@ const PAGE_IMAGE_PATTERNS = [
   /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
 ];
 
-/** The first og:image, then twitter:image, `content` of `html`, in pattern order, or `null`. */
+/**
+ * The first og:image, then twitter:image, `content` of `html`, in pattern order, with `&amp;`
+ * decoded, or `null`.
+ */
 export function extractPageImage(html: string): string | null {
   for (const pattern of PAGE_IMAGE_PATTERNS) {
     const match = pattern.exec(html);
-    if (match) return match[1];
+    if (match) return match[1].replaceAll("&amp;", "&");
   }
   return null;
 }

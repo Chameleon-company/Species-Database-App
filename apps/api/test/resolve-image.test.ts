@@ -65,6 +65,7 @@ describe("extractPageImage", () => {
     ["<META content='/b.jpg' property='og:image'>", "/b.jpg"],
     ['<meta name="twitter:image" content="/c.jpg">', "/c.jpg"],
     ['<meta content="/d.jpg" name="twitter:image">', "/d.jpg"],
+    ['<meta property="og:image" content="/e.jpg?a=1&amp;b=2">', "/e.jpg?a=1&b=2"],
     [
       '<meta name="twitter:image" content="/t.jpg"><meta property="og:image" content="/o.jpg">',
       "/o.jpg",
