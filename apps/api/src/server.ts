@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
+import { parseOrigins } from "./cors.ts";
 import { POOL_CLOSE_SECONDS, checksCertificate, createDb, isLocalHost } from "./db.ts";
+import { createImageResolver } from "./resolve-image.ts";
+import { createStorage } from "./storage.ts";
 
 function fail(message: string): never {
   console.error(message);
@@ -35,7 +39,23 @@ if (!isLocalHost(target) && !checksCertificate(target)) {
   console.warn("The database connection is encrypted, but the API does not check its certificate.");
 }
 const { db, close } = createDb(databaseUrl);
-const app = createApp({ db });
+const storage = createStorage({
+  url: process.env.SUPABASE_URL,
+  key: process.env.SUPABASE_KEY,
+  publicUrl: process.env.SUPABASE_PUBLIC_URL,
+});
+if (!storage) {
+  console.warn(
+    "File upload is off. SUPABASE_URL or SUPABASE_KEY is missing or not valid, or SUPABASE_PUBLIC_URL is not valid.",
+  );
+}
+const app = createApp({
+  db,
+  storage,
+  corsOrigins: parseOrigins(process.env.CORS_ORIGINS),
+  resolveImage: createImageResolver(),
+  privacyPage: readFileSync(new URL("privacy.html", import.meta.url), "utf8"),
+});
 const hostname = process.env.HOST || "127.0.0.1";
 
 const server = serve({ fetch: app.fetch, hostname, port: readPort() }, ({ address, port }) => {

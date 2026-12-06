@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { desc } from "drizzle-orm";
+import { asc, desc, gt, min, sql } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import {
   copy,
@@ -347,11 +347,21 @@ describe("copy and replaceRows", () => {
       expect(saves[0]?.rows).toEqual(before);
       expect([...keyedHosts]).toEqual([`${DEV}.supabase.co`]);
       expect(await readRows(tx)).toEqual(next());
-      expect((await latest(tx))[0]).toMatchObject({
-        version: version + 1,
-        entity_type: "media",
-        entity_id: null,
-      });
+
+      const logged = await tx
+        .select()
+        .from(changelog)
+        .where(gt(changelog.version, version))
+        .orderBy(asc(changelog.version));
+      // Only the database triggers write rows: one version each, and none without an id.
+      expect(logged.map((row) => row.version)).toEqual(logged.map((_, i) => version + 1 + i));
+      expect(logged.filter((row) => row.entity_id === null)).toEqual([]);
+      // A media row makes /api/species/changes answer force_bundle.
+      expect(logged.filter((row) => row.entity_type === "media")).toEqual(
+        expect.arrayContaining(
+          [3, 7].map((id) => expect.objectContaining({ entity_id: id, operation: "CREATE" })),
+        ),
+      );
     }));
 
   it("starts above version 1, which a device holds when the changelog is empty", () =>
@@ -359,7 +369,30 @@ describe("copy and replaceRows", () => {
       await tx.delete(changelog);
       stubNetwork();
       await run(tx);
-      expect((await latest(tx))[0]?.version).toBe(2);
+      const [first] = await tx.select({ version: min(changelog.version) }).from(changelog);
+      expect(first?.version).toBe(2);
+    }));
+
+  it("leaves the rows as they were when the database logs no media change", () =>
+    rolledBack(async (tx) => {
+      // As on a database without migration 004. The rollback turns the trigger back on.
+      await tx.execute(sql`alter table public.media disable trigger media_sync_change`);
+      const before = await readRows(tx);
+      const version = await latest(tx);
+
+      await expect(replaceRows(tx, next(), before)).rejects.toThrow("Apply migration 004");
+      expect(await readRows(tx)).toEqual(before);
+      expect(await latest(tx)).toEqual(version);
+    }));
+
+  it("stops before it reads production when the media change trigger is off", () =>
+    rolledBack(async (tx) => {
+      await tx.execute(sql`alter table public.media disable trigger media_sync_change`);
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+
+      await expect(run(tx)).rejects.toThrow("no media change trigger");
+      expect(fetch).not.toHaveBeenCalled();
     }));
 
   it("saves and writes nothing on a second run", () =>

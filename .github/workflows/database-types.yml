@@ -5,8 +5,6 @@ on:
   pull_request:
     branches: ["master"]
     paths:
-      - "services/flask-api/TableSchema.sql"
-      - "services/flask-api/migrations/**"
       - "supabase/**"
       - "packages/shared/src/database.ts"
       - "scripts/gen-database-types.mjs"
@@ -30,6 +28,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4

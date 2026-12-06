@@ -1,7 +1,7 @@
 # @sda/i18n
 
 English and Tetum interface text.
-The admin reads its text from this package.
+The admin and the field app read text from this package.
 
 ```
 packages/i18n/

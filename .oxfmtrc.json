@@ -7,10 +7,12 @@
     "apps/admin",
     "apps/android",
     "apps/android/android",
+    "apps/api/src/privacy.html",
     "apps/field-legacy",
     "docker-compose.yml",
     "docs",
     "ml",
+    "packages/ui/src/lib/cn-tables.ts",
     "render.yaml",
     "services",
     "tests"

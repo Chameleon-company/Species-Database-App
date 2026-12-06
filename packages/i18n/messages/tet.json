@@ -260,4 +260,12 @@
   "offlineDeleteFailed": "La konsege apaga dadus offline. Loke fali aplikasaun no tenta fali.",
   "offlineOpenFailed": "La konsege loke dadus offline. Loke fali aplikasaun no tenta fali.",
   "storageFull": "Telefone nakonu ona. Hamamuk fatin balu atu download sira seluk."
+  "appName": "Fini Baze-dadus Espésie sira",
+  "appShortName": "Fini",
+  "updateReady": "Versaun foun prontu ona.",
+  "update": "Atualiza",
+  "noResultsFound": "La hetan rezultadu",
+  "leaveWithoutSaving": "Sai la rai?",
+  "changesNotSaved": "Ita-nia mudansa sira seidauk rai.",
+  "leave": "Sai"
 }

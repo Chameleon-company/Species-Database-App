@@ -1,6 +1,6 @@
 import { endAdminSession, readAdminToken } from "./adminSession";
 
-const LOGIN_URL = "/#/admin-login";
+const LOGIN_URL = "/admin-login";
 
 /** Thrown after a request found the admin session missing or rejected. */
 export class SessionEndedError extends Error {
@@ -11,7 +11,7 @@ export class SessionEndedError extends Error {
 }
 
 function endSession(): never {
-  if (!endAdminSession()) window.location.assign(LOGIN_URL);
+  if (!endAdminSession() && window.location.pathname.replace(/\/$/, "") !== LOGIN_URL) window.location.assign(LOGIN_URL);
   throw new SessionEndedError();
 }
 

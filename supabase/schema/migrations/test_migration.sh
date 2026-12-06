@@ -9,13 +9,13 @@
 #   macOS:  brew install postgresql@16
 #   Ubuntu: sudo apt install postgresql
 #
-# Usage: bash services/flask-api/migrations/test_migration.sh
+# Usage: bash supabase/schema/migrations/test_migration.sh
 # =============================================================================
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-MIG="$REPO/services/flask-api/migrations"
-SNAPSHOT="$REPO/services/flask-api/TableSchema.sql"
+MIG="$REPO/supabase/schema/migrations"
+SNAPSHOT="$REPO/supabase/schema/TableSchema.sql"
 WORK=$(mktemp -d /tmp/sda-mig.XXXXXX) || { echo "!! FAIL: mktemp"; exit 1; }
 DB=sda_mig_test
 SNAPDB=sda_snapshot_test
@@ -334,6 +334,121 @@ check_003() {
 
     apply "$MIG/003_merge_orphan_tetum_rows.sql"
     ok "re-applied"
+}
+
+sync_triggers() {
+    pgq -d "$DB" -c "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE '%\_sync\_%';"
+}
+
+# The changelog rows that the SQL in $1 writes, by record and then in version order. The SQL is rolled back,
+# so no data changes. $1 must not contain a SELECT.
+logged() {
+    pgq -d "$DB" -c "BEGIN" \
+        -c "CREATE TEMP TABLE mark ON COMMIT DROP AS SELECT coalesce(max(change_id), 0) AS id FROM changelog" \
+        -c "$1" \
+        -c "SELECT coalesce(string_agg(r, ', ' ORDER BY entity_type, entity_id, version), 'none') FROM (
+                SELECT version, entity_type, entity_id, entity_type || ' ' || operation || ' ' || coalesce(entity_id::text, '-') AS r
+                FROM changelog WHERE change_id > (SELECT id FROM mark)) q" \
+        -c "ROLLBACK"
+}
+
+expect_logged() {
+    local got; got=$(logged "$2")
+    [ "$got" = "$1" ] || fail "$3: expected '$1', got '$got'"
+}
+
+check_004() {
+    [ "$(sync_triggers)" = "0" ] || fail "sync triggers exist before 004"
+    local before; before=$(fingerprint)
+
+    step "004 - apply"
+    apply "$MIG/004_changelog_triggers.sql"
+    [ "$(sync_triggers)" = "6" ] || fail "expected 6 sync triggers after 004"
+    same_rows_as "$before" || fail "applying 004 changed rows"
+    ok "6 triggers created and no row changed"
+
+    expect_logged "species CREATE 30, species UPDATE 30" \
+        "INSERT INTO species_en (species_id, scientific_name, common_name, leaf_type, fruit_type) VALUES (30, 'a', 'b', 'c', 'd');
+         INSERT INTO species_tet (species_id, scientific_name, common_name, leaf_type, fruit_type) VALUES (30, 'a', 'b', 'c', 'd')" \
+        "a new species"
+    expect_logged "species UPDATE 1" "UPDATE species_en SET habitat = 'edited' WHERE species_id = 1" "an English edit"
+    expect_logged "species UPDATE 1" "UPDATE species_tet SET habitat = 'edited' WHERE species_id = 1" "a Tetum edit"
+    expect_logged "none" "UPDATE species_en SET habitat = habitat; UPDATE species_tet SET habitat = habitat; UPDATE media SET alt_text = alt_text" \
+        "an update that changes nothing"
+    expect_logged "species UPDATE 2" "DELETE FROM species_tet WHERE species_id = 2" "removing a translation"
+    expect_logged "media CREATE 900, media UPDATE 900, media DELETE 900" \
+        "INSERT INTO media (media_id, species_id, species_name, media_type, download_link) VALUES (900, 2, 'x', 'image', 'https://example.org/c.jpg');
+         UPDATE media SET alt_text = 'edited' WHERE media_id = 900;
+         DELETE FROM media WHERE media_id = 900" \
+        "media writes"
+    local media_of_1; media_of_1=$(pgq -d "$DB" -c "SELECT string_agg('media DELETE ' || media_id, ', ' ORDER BY media_id) FROM media WHERE species_id = 1;")
+    [ -n "$media_of_1" ] || fail "species 1 has no media to cascade"
+    expect_logged "$media_of_1, species DELETE 1" "DELETE FROM species_en WHERE species_id = 1" \
+        "a species delete and its cascade"
+    expect_logged "species DELETE 2, species UPDATE 2, species CREATE 40, species UPDATE 40" \
+        "ALTER TABLE species_tet DROP CONSTRAINT species_tet_species_id_fkey;
+         UPDATE species_en SET species_id = 40 WHERE species_id = 2;
+         UPDATE species_tet SET species_id = 40 WHERE species_id = 2" \
+        "a changed species id"
+    expect_logged "media DELETE -" "TRUNCATE media" "TRUNCATE"
+    ok "species, translation, media, cascade and TRUNCATE changes are logged, and no-op updates are not"
+
+    local versions; versions=$(pgq -d "$DB" -c "BEGIN" \
+        -c "CREATE TEMP TABLE top ON COMMIT DROP AS SELECT max(version) AS v FROM changelog" \
+        -c "UPDATE species_en SET habitat = 'one' WHERE species_id = 1" \
+        -c "UPDATE species_en SET habitat = 'two' WHERE species_id = 1" \
+        -c "SELECT string_agg((version - (SELECT v FROM top))::text, ',' ORDER BY change_id) FROM changelog WHERE version > (SELECT v FROM top)" \
+        -c "ROLLBACK")
+    [ "$versions" = "1,2" ] || fail "versions did not each step up by 1: $versions"
+    local first; first=$(pgq -d "$DB" -c "BEGIN" -c "DELETE FROM changelog" \
+        -c "UPDATE species_en SET habitat = 'first ever' WHERE species_id = 1" \
+        -c "SELECT string_agg(version::text, ',') FROM changelog" -c "ROLLBACK")
+    [ "$first" = "2" ] || fail "the first change on an empty changelog got version $first, not 2"
+    ok "each change takes the next version, and an empty changelog starts at 2"
+
+    local as_service; as_service=$(pgq -d "$DB" -c "BEGIN" -c "SET LOCAL ROLE service_role" \
+        -c "UPDATE species_en SET habitat = 'by the API' WHERE species_id = 1" \
+        -c "SELECT entity_type || ' ' || operation || ' ' || entity_id FROM changelog ORDER BY change_id DESC LIMIT 1" \
+        -c "ROLLBACK" 2>&1)
+    [ "$as_service" = "species UPDATE 1" ] || fail "a service_role edit was not logged: $as_service"
+    ok "a service_role edit is logged"
+    same_rows_as "$before" || fail "the checks left rows behind"
+
+    apply "$MIG/004_changelog_triggers.sql"
+    [ "$(sync_triggers)" = "6" ] || fail "re-applying 004 changed the trigger count"
+    expect_logged "species UPDATE 1" "UPDATE species_en SET habitat = 'edited' WHERE species_id = 1" "an edit after re-apply"
+    ok "re-apply is a no-op"
+
+    step "004 - rollback"
+    apply "$MIG/004_changelog_triggers.rollback.sql"
+    apply "$MIG/004_changelog_triggers.rollback.sql"
+    [ "$(sync_triggers)" = "0" ] || fail "the rollback kept a sync trigger"
+    [ -z "$(pgq -d "$DB" -c "SELECT to_regprocedure('public.record_sync_change()');")" ] || fail "the rollback kept the function"
+    expect_logged "none" "UPDATE species_en SET habitat = 'edited' WHERE species_id = 1" "an edit after the rollback"
+    same_rows_as "$before" || fail "rows differ from the state before 004"
+    ok "rollback removes the triggers, is a no-op on re-run and restores every row exactly"
+
+    apply "$MIG/004_changelog_triggers.sql"
+    ok "re-applied"
+
+    step "004 - two writers at once"
+    # These two writes are committed, because the check needs two real sessions.
+    pg -d "$DB" -c "BEGIN" -c "UPDATE species_en SET habitat = 'first writer' WHERE species_id = 1" \
+        -c "SELECT pg_sleep(3)" -c "COMMIT" >"$WORK/writer.log" 2>&1 &
+    local writer=$! tries=0
+    until [ "$(pgq -d "$DB" -c "SELECT count(*) FROM pg_locks WHERE relation = 'public.changelog'::regclass AND mode = 'ExclusiveLock' AND granted;")" = "1" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -le 100 ] || { cat "$WORK/writer.log"; kill "$writer"; fail "the first writer never took the changelog lock"; }
+        sleep 0.1
+    done
+    pg -d "$DB" -c "UPDATE species_en SET habitat = 'second writer' WHERE species_id = 2" \
+        || fail "the second writer failed"
+    wait "$writer" || { cat "$WORK/writer.log"; fail "the first writer failed"; }
+    local order; order=$(pgq -d "$DB" -c "SELECT string_agg(entity_id || ':' || (version - low)::text, ',' ORDER BY version)
+        FROM (SELECT entity_id, version, min(version) OVER () AS low
+              FROM (SELECT entity_id, version FROM changelog ORDER BY change_id DESC LIMIT 2) last_two) q;")
+    [ "$order" = "1:0,2:1" ] || fail "concurrent writers did not take versions in commit order: $order"
+    ok "the second writer waits, then takes the next version"
 }
 
 assert_before_002() {

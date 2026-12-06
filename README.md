@@ -181,7 +181,7 @@ The local database keeps its data until the next `pnpm supabase db reset`.
 `pnpm run dev` runs `supabase start`, which uses `supabase/config.toml`.
 On the first start, and on each `pnpm supabase db reset`, the CLI loads these files in this order:
 
-1. `services/flask-api/TableSchema.sql`, the full schema with RLS on every table
+1. `supabase/schema/TableSchema.sql`, the full schema with RLS on every table
 2. `supabase/seed.sql`, the 22 species in English and Tetum, 4 sample photos of Toona ciliata and the `admin` user
 
 The CLI also creates the public Storage buckets `species_images`, `media` and `species_videos`.
@@ -209,7 +209,7 @@ Run it after a change to `TableSchema.sql` or `supabase/seed.sql`.
 It deletes every local change, such as uploaded photos and edited species.
 
 `supabase/migrations/` stays empty.
-`TableSchema.sql` and `services/flask-api/migrations/` stay the only schema source.
+`TableSchema.sql` and `supabase/schema/migrations/` stay the only schema source.
 
 ## Common Commands
 
@@ -297,6 +297,10 @@ pnpm run dev:api
 
 The Hono API reads `DATABASE_URL` from the root `.env`, and prints the database host when it starts.
 It queries Postgres with Drizzle over postgres.js.
+It reads `CORS_ORIGINS` from the same file for the origins that browsers may call it from.
+The Hono API serves the [read routes](docs/backend/API.md#read-routes-on-the-hono-api) and the [write routes](docs/backend/API.md#write-routes-on-the-hono-api) in `docs/backend/API.md`.
+For file uploads it reads `SUPABASE_URL`, `SUPABASE_KEY` and `SUPABASE_PUBLIC_URL`.
+It starts without them, and then only the upload answers with an error.
 `pnpm gen:types` writes its schema to `apps/api/src/db/schema.ts`.
 Do not edit that file by hand.
 On a hosted project, `DATABASE_URL` is the Supavisor session pooler on port 5432 as the `postgres` role.
@@ -318,8 +322,15 @@ Local URLs:
 The field app in `apps/field` is the Preact rebuild of the field app.
 Production and the Android app still use `apps/field-legacy`.
 `render.yaml` does not deploy `apps/field`.
+The admin uses path URLs.
+Its host must serve `index.html` for every path with no file.
+`render.yaml` and `apps/admin/nginx.conf` do this.
+nginx and Render answer 404 for a missing file under `/assets/`.
+The styles are Tailwind CSS v4, with the theme in `apps/field/src/index.css`.
 The `apps/field` build fails when its first load is over 50 KiB gzip.
 The budget is in `apps/field/vite.config.ts`.
+The production build also makes the app installable and registers a service worker.
+`apps/field/PWA.md` describes both.
 
 ## Static Field-User Frontend
 
@@ -393,9 +404,9 @@ Endpoint-by-endpoint documentation, including which endpoints require an admin s
 
 ## Database Schema Changes
 
-`services/flask-api/TableSchema.sql` is a **snapshot of the full intended schema**, and it's how you create a new database from scratch. It is not a change history, and it can't tell you what state an existing database is in.
+`supabase/schema/TableSchema.sql` is a **snapshot of the full intended schema**, and it's how you create a new database from scratch. It is not a change history, and it can't tell you what state an existing database is in.
 
-Changes to an existing database go in `services/flask-api/migrations/` as numbered SQL files, each with a matching rollback. Read [`services/flask-api/migrations/README.md`](services/flask-api/migrations/README.md) before adding one.
+Changes to an existing database go in `supabase/schema/migrations/` as numbered SQL files, each with a matching rollback. Read [`supabase/schema/migrations/README.md`](supabase/schema/migrations/README.md) before adding one.
 
 Two rules matter most:
 
@@ -408,7 +419,7 @@ Then run `pnpm gen:types` and commit `packages/shared/src/database.ts` and `apps
 Verify a migration against a throwaway local database before it goes near Supabase:
 
 ```bash
-bash services/flask-api/migrations/test_migration.sh
+bash supabase/schema/migrations/test_migration.sh
 ```
 
 It builds a throwaway PostgreSQL cluster from `TableSchema.sql` and rolls every migration back to the baseline.
@@ -419,7 +430,7 @@ It also checks that `TableSchema.sql` and the migration chain build the same sch
 It needs local PostgreSQL server binaries.
 It uses the newest installed version.
 It never reads `.env` and never connects to Supabase.
-`services/flask-api/migrations/README.md` lists every step.
+`supabase/schema/migrations/README.md` lists every step.
 
 ## Backend Tests
 
@@ -456,10 +467,13 @@ Their values live only in the Render dashboard, never in git.
 Every other value in `render.yaml` is public.
 
 The Hono API runs as the `species-database-hono-api` service.
-It reads only `DATABASE_URL`, which is also `sync: false` and lives only in the Render dashboard.
+It reads `DATABASE_URL`, which is also `sync: false` and lives only in the Render dashboard.
+It also reads `CORS_ORIGINS`, and for file uploads `SUPABASE_URL`, `SUPABASE_KEY` and `SUPABASE_PUBLIC_URL`.
+`render.yaml` sets none of them for this service.
+Then no browser origin is allowed, and the upload route answers `503`.
 No traffic goes to it yet.
 The admin and the field app still call the Flask API.
-Keep the admin origin first in `CORS_ORIGINS`, because the API links to the first origin.
+Keep the admin origin first in `CORS_ORIGINS`, because the Flask API links to the first origin.
 `https://localhost` in `CORS_ORIGINS` is the origin of the Capacitor Android app.
 `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` must hold the same OAuth client ID.
 
@@ -497,8 +511,11 @@ The workflow runs `pnpm copy:prod-to-dev`, which does these steps:
 
 It never reads or writes users, sessions, analytics or audit rows.
 It never writes to production.
-It adds one changelog row.
+The dev database needs migration 004.
+Its triggers log each row that the copy deletes or adds.
 Each device that uses dev then loads the full data at its next sync.
+The workflow writes no changelog row itself.
+Without the triggers, the run stops and leaves the dev rows as they were.
 A run with no new production data changes nothing.
 If a run fails, the dev rows stay as they were.
 Files that the run already copied stay in dev Storage.
@@ -535,6 +552,10 @@ Set it up in this order:
 | `DEV_DATABASE_URL` | The session pooler URL of the dev project, with no query |
 
 To undo a copy, download the save that the workflow log names from dev Storage.
+The undo also needs migration 004.
+Its triggers log the restored rows.
+Devices then load the full data again.
+Without them, no device learns about the undo.
 Open the SQL editor of the dev project.
 Put the content of the save between the two `$save$` marks in this script.
 Then run it:
@@ -550,8 +571,6 @@ insert into public.media select r.* from saved, jsonb_populate_recordset(null::p
 select setval(pg_get_serial_sequence('public.species_en', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_en', 'species_id')))) from public.species_en;
 select setval(pg_get_serial_sequence('public.species_tet', 'species_id'), greatest(max(species_id), pg_sequence_last_value(pg_get_serial_sequence('public.species_tet', 'species_id')))) from public.species_tet;
 select setval(pg_get_serial_sequence('public.media', 'media_id'), greatest(max(media_id), pg_sequence_last_value(pg_get_serial_sequence('public.media', 'media_id')))) from public.media;
-insert into public.changelog (version, entity_type, operation)
-  select coalesce(max(version), 1) + 1, 'media', 'UPDATE' from public.changelog;
 commit;
 ```
 

@@ -1,7 +1,7 @@
 """
 consists of media endpoints.
 
-manages metadata aand version signalling
+manages metadata. Database triggers (migration 004) record each change for sync.
 """
 
 import re
@@ -12,7 +12,6 @@ from storage3 import SyncStorageClient
 from flask import request, jsonify
 
 from datetime import datetime, timezone
-from changelog import log_change, get_next_version
 from auth_authz import register_auth_routes, require_role, get_admin_user
 from urllib.parse import urlparse
 import ipaddress
@@ -297,23 +296,16 @@ def register_media_routes(app, supabase, public_storage=None):
         if existing.data:
             return jsonify({"status": "already registered"}), 409
         
-        res = (
-            supabase
-            .table("media")
-            .insert({
-                "species_id": species_id,
-                "species_name": species_name,
-                "media_type": media_type,
-                "download_link": download_link,
-                "streaming_link": streaming_link,
-                "alt_text": alt_text,
-                "storage_version": 1
-            })
-            .execute()
-        )
+        supabase.table("media").insert({
+            "species_id": species_id,
+            "species_name": species_name,
+            "media_type": media_type,
+            "download_link": download_link,
+            "streaming_link": streaming_link,
+            "alt_text": alt_text,
+            "storage_version": 1
+        }).execute()
 
-        media_id = res.data[0]["media_id"]
-        log_change(supabase, "media", media_id, "CREATE")
         return jsonify({
             "status": "success",
             "message": "media upload successful",
@@ -412,7 +404,6 @@ def register_media_routes(app, supabase, public_storage=None):
             raise
 
         media_id = res.data[0]["media_id"]
-        log_change(supabase, "media", media_id, "CREATE")
 
         return jsonify({
             "status": "success",
@@ -516,7 +507,6 @@ def register_media_routes(app, supabase, public_storage=None):
 
         supabase.table("media").update(update_data).eq("media_id", media_id).execute()
 
-        log_change(supabase, "media", media_id, "UPDATE")
         return jsonify({"status": "updated"}), 200
     
     ########### DELETE MEDIA #############
@@ -548,9 +538,6 @@ def register_media_routes(app, supabase, public_storage=None):
 
         #delete record
         supabase.table("media").delete().eq("media_id", media_id).execute()
-
-        #loggin deletion for sync
-        log_change(supabase, "media", media_id, "DELETE")
 
         return jsonify({
             "status": "deleted",
@@ -632,7 +619,6 @@ def register_media_routes(app, supabase, public_storage=None):
         )
 
         media_id = res.data[0]["media_id"]
-        log_change(supabase, "media", media_id, "CREATE")
 
         return jsonify({
             "status": "success",
@@ -737,7 +723,6 @@ def register_media_routes(app, supabase, public_storage=None):
             update_fields["storage_version"] = current.data[0]["storage_version"] + 1
 
         supabase.table("media").update(update_fields).eq("media_id", media_id).execute()
-        log_change(supabase, "media", media_id, "UPDATE")
 
         return jsonify({"status": "updated"}), 200
 
@@ -768,7 +753,6 @@ def register_media_routes(app, supabase, public_storage=None):
             return jsonify({"error": "media record is not a video"}), 400
 
         supabase.table("media").delete().eq("media_id", media_id).execute()
-        log_change(supabase, "media", media_id, "DELETE")
 
         return jsonify({
             "status": "deleted",

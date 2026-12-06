@@ -1,6 +1,6 @@
 -- Full schema snapshot. Run it in the Supabase SQL editor to build a new database.
 -- It needs the Supabase roles anon, authenticated and service_role.
--- services/flask-api/migrations/test_migration.sh creates those roles to load it into plain PostgreSQL.
+-- supabase/schema/migrations/test_migration.sh creates those roles to load it into plain PostgreSQL.
 
 --users for admin login
 CREATE TABLE IF NOT EXISTS public.users (
@@ -51,11 +51,12 @@ CREATE TABLE IF NOT EXISTS public.species_tet (
 );
 
 -- NOTE: species_en.definition / species_tet.definition are added to EXISTING
--- databases by services/flask-api/migrations/001_add_definition_and_storage_version.sql.
+-- databases by supabase/schema/migrations/001_add_definition_and_storage_version.sql.
 -- This file is the full-schema snapshot for creating a database from scratch;
--- it is not a change history. See services/flask-api/migrations/README.md.
+-- it is not a change history. See supabase/schema/migrations/README.md.
 
---changelog used for incremental sync to devices
+--changelog used for incremental sync to devices. Triggers at the end of this
+--file write the species and media rows. API code must not insert them.
 CREATE TABLE IF NOT EXISTS public.changelog (
     change_id SERIAL PRIMARY KEY,
     version INT NOT NULL,
@@ -98,7 +99,7 @@ CREATE TABLE IF NOT EXISTS public.media (
 );
 
 -- NOTE: media.storage_version is added to EXISTING databases by
--- services/flask-api/migrations/001_add_definition_and_storage_version.sql.
+-- supabase/schema/migrations/001_add_definition_and_storage_version.sql.
 
 --active admin login sessions
 CREATE TABLE IF NOT EXISTS public.admin_sessions (
@@ -143,7 +144,7 @@ CREATE TABLE IF NOT EXISTS public.admin_session_audit (
 -- Backup of the species_tet rows that migration 003 changed. The 003 rollback
 -- reads it. merged_into holds the partner id of each merged orphan.
 -- Existing databases get this from
--- services/flask-api/migrations/003_merge_orphan_tetum_rows.sql.
+-- supabase/schema/migrations/003_merge_orphan_tetum_rows.sql.
 CREATE TABLE IF NOT EXISTS public.species_tet_s07_backup (
     LIKE public.species_tet,
     merged_into INT,
@@ -153,7 +154,7 @@ ALTER TABLE public.species_tet_s07_backup ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.species_tet_s07_backup FROM anon, authenticated;
 
 -- Row level security and client-role access. Existing databases get this from
--- services/flask-api/migrations/002_enable_rls_and_revoke_client_roles.sql.
+-- supabase/schema/migrations/002_enable_rls_and_revoke_client_roles.sql.
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.species_en ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.species_tet ENABLE ROW LEVEL SECURITY;
@@ -173,3 +174,98 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
     REVOKE ALL ON SEQUENCES FROM anon, authenticated;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
     REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated;
+
+-- Sync triggers: every change to species or media writes a changelog row, so
+-- phones get it whatever made the change. Existing databases get this from
+-- supabase/schema/migrations/004_changelog_triggers.sql.
+CREATE OR REPLACE FUNCTION public.record_sync_change()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+    -- Trigger arguments: the changelog entity_type and the id column.
+    logged_type constant text := TG_ARGV[0];
+    id_column constant text := TG_ARGV[1];
+    -- A Tetum row is part of a species. Adding or removing a translation must
+    -- not tell phones that the species itself was created or deleted.
+    translation constant boolean := TG_TABLE_NAME = 'species_tet';
+    old_id integer;
+    new_id integer;
+    ids integer[];
+    operations text[];
+BEGIN
+    IF TG_OP = 'TRUNCATE' THEN
+        ids := ARRAY[NULL::integer];
+        operations := ARRAY['DELETE'];
+    ELSIF TG_OP = 'INSERT' THEN
+        ids := ARRAY[(to_jsonb(NEW) ->> id_column)::integer];
+        operations := ARRAY[CASE WHEN translation THEN 'UPDATE' ELSE 'CREATE' END];
+    ELSIF TG_OP = 'DELETE' THEN
+        ids := ARRAY[(to_jsonb(OLD) ->> id_column)::integer];
+        operations := ARRAY[CASE WHEN translation THEN 'UPDATE' ELSE 'DELETE' END];
+    ELSE
+        IF to_jsonb(OLD) = to_jsonb(NEW) THEN
+            RETURN NULL;
+        END IF;
+        old_id := (to_jsonb(OLD) ->> id_column)::integer;
+        new_id := (to_jsonb(NEW) ->> id_column)::integer;
+        IF old_id = new_id THEN
+            ids := ARRAY[new_id];
+            operations := ARRAY['UPDATE'];
+        ELSE
+            -- A changed id removes one record from phones and adds another.
+            ids := ARRAY[old_id, new_id];
+            operations := CASE WHEN translation THEN ARRAY['UPDATE', 'UPDATE']
+                               ELSE ARRAY['DELETE', 'CREATE'] END;
+        END IF;
+    END IF;
+
+    -- The cascade from species_en removes this row after the species is gone.
+    -- The species DELETE is already logged.
+    IF translation AND TG_OP = 'DELETE' AND NOT EXISTS (
+        SELECT 1 FROM public.species_en e WHERE e.species_id = ids[1]
+    ) THEN
+        RETURN NULL;
+    END IF;
+
+    -- One writer at a time until the transaction ends. Without this, two writers
+    -- can take the same version, or a higher version can become visible first,
+    -- and a phone that synced past it would never get the lower one.
+    -- Reading the changelog is still allowed.
+    LOCK TABLE public.changelog IN EXCLUSIVE MODE;
+
+    FOR i IN 1 .. array_length(ids, 1) LOOP
+        -- An empty changelog starts at 2, because /api/bundle already reports
+        -- version 1 then, and a phone only asks for versions above its own.
+        INSERT INTO public.changelog (version, entity_id, entity_type, operation)
+        SELECT coalesce(max(c.version), 1) + 1, ids[i], logged_type, operations[i]
+        FROM public.changelog c;
+    END LOOP;
+
+    RETURN NULL;
+END $$;
+
+-- 002 cannot cover functions created later. See README.md, "Applying 002".
+REVOKE EXECUTE ON FUNCTION public.record_sync_change() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE TRIGGER species_en_sync_change
+    AFTER INSERT OR UPDATE OR DELETE ON public.species_en
+    FOR EACH ROW EXECUTE FUNCTION public.record_sync_change('species', 'species_id');
+CREATE OR REPLACE TRIGGER species_en_sync_truncate
+    AFTER TRUNCATE ON public.species_en
+    FOR EACH STATEMENT EXECUTE FUNCTION public.record_sync_change('species', 'species_id');
+
+CREATE OR REPLACE TRIGGER species_tet_sync_change
+    AFTER INSERT OR UPDATE OR DELETE ON public.species_tet
+    FOR EACH ROW EXECUTE FUNCTION public.record_sync_change('species', 'species_id');
+CREATE OR REPLACE TRIGGER species_tet_sync_truncate
+    AFTER TRUNCATE ON public.species_tet
+    FOR EACH STATEMENT EXECUTE FUNCTION public.record_sync_change('species', 'species_id');
+
+CREATE OR REPLACE TRIGGER media_sync_change
+    AFTER INSERT OR UPDATE OR DELETE ON public.media
+    FOR EACH ROW EXECUTE FUNCTION public.record_sync_change('media', 'media_id');
+CREATE OR REPLACE TRIGGER media_sync_truncate
+    AFTER TRUNCATE ON public.media
+    FOR EACH STATEMENT EXECUTE FUNCTION public.record_sync_change('media', 'media_id');

@@ -199,7 +199,12 @@ set download_link = replace(download_link, 'https://<old-ref>.supabase.co', 'htt
     streaming_link = replace(streaming_link, 'https://<old-ref>.supabase.co', 'https://<ref>.supabase.co');
 ```
 
-  Writing `media` directly does not create a `changelog` entry. That is fine for a disaster recovery where every phone has to be pointed at the new project anyway. In any other case, route the change through the API so it calls `log_change`, otherwise phones never receive it.
+  With migration 004, database triggers write a `changelog` row for each changed `media` row.
+  Phones then get this rewrite at their next sync.
+  A backup taken before 004 has no triggers.
+  There the rewrite creates no `changelog` row.
+  That is fine for a disaster recovery, where every phone has to be pointed at the new project anyway.
+  In any other case, apply 003 and 004 before this step, or phones never receive the change.
 * **Admin sign-in.** The `users` table is restored, so the current admin sign-in works. Supabase Auth (`auth` schema) was not part of the backup. Admin sign-in moves to Supabase Auth in SDA-B05, so after that card the Auth users have to be recreated separately.
 * **Bucket settings are not in the dump.** Keep Step 5 in step with the production bucket settings if they change.
 * **The `backup` schema** holds the pre-migration copies (the table names end in `20261112`) and is dropped only after SDA-R03 is merged and verified. It is in this backup so a restore matches production exactly.

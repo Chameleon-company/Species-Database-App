@@ -17,8 +17,8 @@ Do not add a value export, because it would ship in the field app's first-load b
 
 ## Change the database schema
 
-`services/flask-api/TableSchema.sql` is the snapshot of the intended schema, and the local database loads it.
-Each migration in `services/flask-api/migrations/` updates the snapshot in the same commit.
+`supabase/schema/TableSchema.sql` is the snapshot of the intended schema, and the local database loads it.
+Each migration in `supabase/schema/migrations/` updates the snapshot in the same commit.
 The types describe this snapshot, not the state of the production database.
 
 After you change the snapshot, generate the types again:

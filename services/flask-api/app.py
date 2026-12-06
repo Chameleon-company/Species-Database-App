@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_file
 from werkzeug.utils import secure_filename
 from datetime import datetime
 import tempfile
@@ -41,7 +41,7 @@ CORS(
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
-# Used for the Admin Dashboard link and the /api/health reachability check.
+# Used for the Admin Dashboard link and the /api/admin/health reachability check.
 FRONTEND_URL = cors_origins[0] if cors_origins else None
 INCREMENTAL_SYNC_LIMIT = 20
 CHANGELOG_PAGE = 1000
@@ -107,9 +107,13 @@ def home():
        return render_template("index.html", frontend_url=FRONTEND_URL)
 
 
+PRIVACY_PAGE = Path(__file__).resolve().parents[2] / "apps" / "api" / "src" / "privacy.html"
+
+
 @app.route("/privacy", methods=["GET"])
 def privacy_policy():
-    return render_template("privacy.html")
+    """Serves the privacy page that the Hono API also serves, from apps/api/src."""
+    return send_file(PRIVACY_PAGE, mimetype="text/html")
 
 
 def extract_page_image(html: str):
@@ -237,10 +241,22 @@ def resolve_image():
 @app.get("/api/health")
 def health_check():
     """
+    Public liveness check. Returns only {"status": "ok"}, the same as the
+    Hono API in apps/api. Per-table status is at /api/admin/health (admin only).
+    """
+    return jsonify({"status": "ok"}), 200
+
+
+@app.get("/api/admin/health")
+def admin_health_check():
+    """
     Checks each core table by running a lightweight query against it, plus
     whether the React frontend dev server is actually reachable.
-    Used by the index.html status dashboard to show what's working / broken.
+    Admin only. No screen reads it yet; an admin status panel can use it later.
     """
+    admin_id, err = get_admin_user(supabase)
+    if err:
+        return jsonify({"error": err[0]}), err[1]
     tables_to_check = [
         "users",
         "species_en",
@@ -594,13 +610,6 @@ def upload_species_file():
 
         result = asyncio.run(process_file(temp_path))
 
-        if result["rows_inserted"] > 0 or result["english_only"]:
-            log_change(
-                "species",
-                None,
-                f"BULK_INSERT ({result['rows_inserted']} rows)"
-            )
-
         if result["error"]:
             return jsonify({
                 "error": result["error"],
@@ -774,22 +783,9 @@ def create_species():
         
         if not data2.data:
             raise Exception('DB2 failed: No data returned')
-        
-        rollback_id_tetum = data2.data[0]['species_id']
+
         print("Upload to Tetum database successful")
-        
-        try:
-            log_change("species", rollback_id, "CREATE")
-        except Exception as log_change_error:
-            print(f"Change log error, rolling back uploads: {str(log_change_error)}")
-            try:
-                supabase.table('species_en').delete().eq('species_id', rollback_id).execute()
-                supabase.table('species_tet').delete().eq('species_id', rollback_id_tetum).execute()
-            except Exception as rollback_error:
-                print(f"Rollback failed: {str(rollback_error)}")
-                return jsonify({"error": f"ROLLBACK ERROR AFTER CHANGE LOG ERROR, DATABASES MAY NOT BE IN SYNC WITH EACH OTHER AND CHANGE LOG!!!! {str(rollback_error)}"}), 500
-            return jsonify({"error": f"Error occured when updating change log: {str(log_change_error)}"}), 500
-        
+
         return jsonify("Created"), 200
 
     except Exception as e:
@@ -900,9 +896,6 @@ def update_species(species_id):
         .update(tet_update)\
         .eq("species_id", species_id)\
         .execute()
-    
-    #row based change logged
-    log_change("species", species_id, "UPDATE")
 
     return jsonify({
         "status": "updated",
@@ -915,7 +908,7 @@ def delete_species(species_id):
     DELETE SPECIES
 
     -delete species from species_tet, then species_en, so a failure between the two never leaves a Tetum row without its English row
-    -logs one row deletion for incremental sync
+    -database triggers log the deletion for sync
     """
 
     admin_id, err = get_admin_user(supabase)
@@ -923,8 +916,6 @@ def delete_species(species_id):
         return jsonify({"error": err[0]}), err[1]
     supabase.table("species_tet").delete().eq("species_id", species_id).execute()
     supabase.table("species_en").delete().eq("species_id", species_id).execute()
-
-    log_change("species", species_id, "DELETE")
 
     return jsonify({"status": "deleted"}), 200
 
@@ -967,8 +958,6 @@ def update_species_english(species_id):
         .update(english_update)\
         .eq("species_id", species_id)\
         .execute()
-    
-    log_change("species", species_id, "UPDATE")
 
     return jsonify({"status": "english updated"}), 200
 
@@ -1010,8 +999,6 @@ def update_species_tet(species_id):
         .update(tet_update)\
         .eq("species_id", species_id)\
         .execute()
-    
-    log_change("species", species_id, "UPDATE")
 
     return jsonify({"status": "tetum updated"}), 200
 
@@ -1224,12 +1211,6 @@ def create_user():
 
     created = data_list[0]
 
-    # Log change, but don't fail the request if logging fails
-    try:
-        log_change("users", created.get("user_id"), "CREATE")
-    except Exception:
-        app.logger.exception("Failed to write changelog entry for new user")
-
     return jsonify(created), 201
 
 @app.route("/api/users", methods=["GET"])
@@ -1281,8 +1262,6 @@ def update_user(user_id):
         .eq("user_id", user_id) \
         .execute()
 
-    log_change("users", user_id, "UPDATE")
-
     return jsonify(res.data), 200
 
 @app.route("/api/users/<int:user_id>", methods=["DELETE"])
@@ -1296,26 +1275,7 @@ def delete_user(user_id):
         .eq("user_id", user_id) \
         .execute()
 
-    log_change("users", user_id, "DELETE")
-
     return jsonify({"status": "deleted"}), 200
-
-def log_change(entity_type, entity_id, operation):
-    supabase.table("changelog").insert({
-        "entity_type": entity_type,
-        "entity_id": entity_id,
-        "operation": operation,
-        "version": get_next_version()
-    }).execute()
-
-def get_next_version():
-    res = supabase.table("changelog") \
-        .select("version") \
-        .order("version", desc=True) \
-        .limit(1) \
-        .execute()
-
-    return (res.data[0]["version"] + 1) if res.data else 1
 
 
 @app.before_request
@@ -1386,9 +1346,9 @@ def search_species():
 
 @app.get("/health")
 def basic_health_check():
-    #master added /api/health for the status dashboard while this branch was away.
-    #that one walks every table, this is just a liveness ping. keeping both, but
-    #they cannot share a function name or flask refuses to register the second one.
+    #liveness ping used by Render and by the status page on /. it checks the
+    #database. /api/health is a plain "ok" for the Hono contract, and the
+    #per-table status is at /api/admin/health (admin only).
     try:
         supabase.table("species_en") \
             .select("species_id") \

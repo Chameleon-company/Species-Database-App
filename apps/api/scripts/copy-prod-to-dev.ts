@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { asc, getTableColumns, max, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt, max, sql } from "drizzle-orm";
 import { createDb, type Db } from "../src/db.ts";
 import { changelog, media, species_en, species_tet } from "../src/db/schema.ts";
 
@@ -268,10 +268,47 @@ export async function saveRows(rows: Rows, target: StorageTarget): Promise<strin
   return path;
 }
 
+/** The version that `/api/bundle` reports: the highest in the changelog, or 1 when it is empty. */
+async function bundleVersion(db: Pick<Db, "select">): Promise<number> {
+  const [row] = await db.select({ version: max(changelog.version) }).from(changelog);
+  return row?.version ?? 1;
+}
+
 /**
- * Replaces the 3 tables with `next` in one transaction, which blocks other writers. Throws when the
- * tables do not hold `saved`. Adds one `media` changelog row above the highest version, which makes
- * every device load the full bundle. Moves each id sequence up to the highest id, and never down.
+ * Throws unless a `media` change is logged above version `since`. A `media` row is what makes every
+ * device load the full bundle. The database triggers (migration 004) write it, so without them no
+ * device would learn about the copy.
+ */
+async function requireMediaChange(db: Pick<Db, "select">, since: number) {
+  const [logged] = await db
+    .select({ id: changelog.change_id })
+    .from(changelog)
+    .where(and(eq(changelog.entity_type, "media"), gt(changelog.version, since)))
+    .limit(1);
+  if (!logged) {
+    throw new Error(
+      "The database logged no media change. Apply migration 004 to the dev database, then run the copy again. The dev rows did not change.",
+    );
+  }
+}
+
+/** Throws unless the `media_sync_change` trigger of migration 004 exists and is enabled. */
+async function requireMediaTrigger(db: Pick<Db, "execute">) {
+  const found = await db.execute(
+    sql`select 1 from pg_trigger where tgrelid = 'public.media'::regclass and tgname = 'media_sync_change' and tgenabled <> 'D'`,
+  );
+  if (found.length === 0) {
+    throw new Error(
+      "The dev database has no media change trigger. Apply migration 004 to it, then run the copy again. Nothing was copied.",
+    );
+  }
+}
+
+/**
+ * Replaces the 3 tables with `next` in one transaction, which blocks other writers. Throws, and
+ * changes no row, when the tables do not hold `saved` or the database triggers log no media change.
+ * This script writes no changelog row itself. Moves each id sequence up to the highest id, and never
+ * down.
  */
 export async function replaceRows(db: Pick<Db, "transaction">, next: Rows, saved: Rows) {
   await db.transaction(async (tx) => {
@@ -282,6 +319,7 @@ export async function replaceRows(db: Pick<Db, "transaction">, next: Rows, saved
       throw new Error("The dev rows changed after the save. Run the copy again.");
     }
 
+    const version = await bundleVersion(tx);
     await tx.delete(media);
     await tx.delete(species_tet);
     await tx.delete(species_en);
@@ -289,12 +327,7 @@ export async function replaceRows(db: Pick<Db, "transaction">, next: Rows, saved
     await tx.insert(species_tet).values(next.species_tet);
     await tx.insert(media).values(next.media);
 
-    const [latest] = await tx.select({ version: max(changelog.version) }).from(changelog);
-    await tx.insert(changelog).values({
-      version: (latest?.version ?? 1) + 1,
-      entity_type: "media",
-      operation: "UPDATE",
-    });
+    await requireMediaChange(tx, version);
 
     for (const [table, column] of SEQUENCES) {
       const sequence = sql`pg_get_serial_sequence(${`public.${table}`}, ${column})::regclass`;
@@ -311,8 +344,15 @@ async function fetchBundle(): Promise<Rows> {
   return parseBundle(await response.json());
 }
 
-/** Copies the files, saves the current rows, then replaces them. Writes no row when none differs. */
-export async function copy(db: Pick<Db, "select" | "transaction">, target: StorageTarget) {
+/**
+ * Checks for the media change trigger, copies the files, saves the current rows, then replaces them.
+ * Writes no row when none differs.
+ */
+export async function copy(
+  db: Pick<Db, "execute" | "select" | "transaction">,
+  target: StorageTarget,
+) {
+  await requireMediaTrigger(db);
   const rows = await fetchBundle();
   const next = rewriteRows(rows, target.origin);
 

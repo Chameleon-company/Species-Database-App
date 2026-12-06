@@ -22,6 +22,6 @@ RUN pnpm --filter admin build
 FROM nginx:1.27-alpine
 
 COPY apps/admin/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/apps/admin/dist /usr/share/nginx/html
+COPY --from=build /app/apps/admin/dist/client /usr/share/nginx/html
 
 EXPOSE 80

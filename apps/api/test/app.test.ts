@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { createServer, type AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -22,6 +23,23 @@ describe("GET /api/health", () => {
   });
 });
 
+describe("GET /privacy", () => {
+  it("serves the page as HTML to anyone", async () => {
+    const res = await createApp({ db: local.db, privacyPage: "<title>Privacy</title>" }).request(
+      "/privacy",
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+    expect(await res.text()).toBe("<title>Privacy</title>");
+  });
+
+  it("answers 503 when the app has no page", async () => {
+    const res = await app.request("/privacy");
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "privacy page is not configured" });
+  });
+});
+
 describe("GET /health", () => {
   it("returns healthy when the database answers", async () => {
     const res = await app.request("/health");
@@ -38,6 +56,7 @@ describe("GET /health", () => {
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ status: "unhealthy", database: "disconnected" });
     expect(log).toHaveBeenCalledOnce();
+    expect(log.mock.calls[0]?.[1]).toBeInstanceOf(Error);
     log.mockRestore();
     await offline.close();
   });
@@ -79,6 +98,78 @@ describe("server.ts under plain Node", () => {
     expect(run.stderr).toContain('PORT must be a whole number from 1 to 65535, not "not-a-port".');
     expect(run.status).toBe(1);
   });
+});
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const probe = createServer();
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+
+describe("server.ts with CORS_ORIGINS", () => {
+  it("allows the listed origins and no other", async () => {
+    const port = await freePort();
+    const server = spawn(process.execPath, ["src/server.ts"], {
+      cwd: new URL("..", import.meta.url),
+      env: {
+        ...pick(process.env, ["PATH", "Path", "SystemRoot", "HOME", "TMPDIR", "TEMP", "TMP"]),
+        DATABASE_URL: LOCAL_DATABASE_URL,
+        PORT: String(port),
+        CORS_ORIGINS: " https://app.test , https://admin.test,",
+      },
+    });
+    let output = "";
+    server.stdout.on("data", (chunk) => (output += String(chunk)));
+    server.stderr.on("data", (chunk) => (output += String(chunk)));
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.stdout.on("data", () => output.includes("API on") && resolve());
+        server.on("exit", (code) => reject(new Error(`server.ts exited with ${code}: ${output}`)));
+      });
+      const get = (Origin: string) =>
+        fetch(`http://127.0.0.1:${port}/api/health`, { headers: { Origin } });
+      expect((await get("https://admin.test")).headers.get("access-control-allow-origin")).toBe(
+        "https://admin.test",
+      );
+      expect(
+        (await get("https://evil.test")).headers.get("access-control-allow-origin"),
+      ).toBeNull();
+    } finally {
+      server.kill();
+    }
+  }, 20_000);
+});
+
+describe("server.ts without the Storage variables", () => {
+  it("serves /health, the read routes and the privacy page, and the upload answers through the guard", async () => {
+    const port = await freePort();
+    const server = spawn(process.execPath, ["src/server.ts"], {
+      cwd: new URL("..", import.meta.url),
+      env: {
+        ...pick(process.env, ["PATH", "Path", "SystemRoot", "HOME", "TMPDIR", "TEMP", "TMP"]),
+        DATABASE_URL: LOCAL_DATABASE_URL,
+        PORT: String(port),
+      },
+    });
+    let output = "";
+    server.stdout.on("data", (chunk) => (output += String(chunk)));
+    server.stderr.on("data", (chunk) => (output += String(chunk)));
+    try {
+      await expect.poll(() => output, { timeout: 10_000 }).toContain("API on");
+      const base = `http://127.0.0.1:${port}`;
+      for (const path of ["/health", "/api/bundle", "/privacy"]) {
+        expect([path, (await fetch(base + path)).status]).toEqual([path, 200]);
+      }
+      const upload = await fetch(`${base}/upload-media/file`, { method: "POST", body: "x" });
+      expect(output).toContain("File upload is off");
+      expect(upload.status).toBe(401);
+    } finally {
+      server.kill();
+    }
+  }, 20_000);
 });
 
 describe("tlsFor", () => {

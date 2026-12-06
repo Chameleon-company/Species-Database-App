@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldLabel } from "@sda/ui/components/field";
 import { ApiError } from "../../shared/api/apiClient";
 import { useAppForm } from "../../shared/form/useAppForm";
+import UnsavedPrompt from "../../shared/form/UnsavedPrompt";
 import { required } from "../../shared/form/validators";
 import { useLanguage } from "../../useLanguage";
 import { useSaveUser, type User, type UserInput } from "./api";
@@ -48,6 +49,7 @@ function UserForm({ user, onClose }: { user: User | null; onClose: () => void })
       noValidate
       className="flex flex-col gap-4"
     >
+      <UnsavedPrompt isDirty={() => !form.state.isDefaultValue} />
       <DialogHeader>
         <DialogTitle>{isNew ? t("createUser") : t("edit")}</DialogTitle>
       </DialogHeader>
