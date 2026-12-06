@@ -15,7 +15,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const BASE_URL = process.env.CONTRACT_BASE_URL?.replace(/\/+$/, "");
 if (!BASE_URL) {
-  throw new Error("Set CONTRACT_BASE_URL, for example http://localhost:5000 (Flask) or http://localhost:3000 (Hono).");
+  throw new Error(
+    "Set CONTRACT_BASE_URL, for example http://localhost:5000 (Flask) or http://localhost:3000 (Hono).",
+  );
 }
 
 const IS_LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(BASE_URL).hostname);
@@ -74,7 +76,9 @@ describe("Admin user, analytics and session routes refuse a caller without a ses
       expect(await json(path, 401, method, body)).toEqual({ error: "missing admin token" });
     });
     it(`${method} ${path} with a made-up token`, async () => {
-      expect(await json(path, 401, method, body, "not-a-real-token")).toEqual({ error: "invalid token" });
+      expect(await json(path, 401, method, body, "not-a-real-token")).toEqual({
+        error: "invalid token",
+      });
     });
   }
 });
@@ -83,7 +87,9 @@ describe("Admin user, analytics and session routes refuse a caller without a ses
 
 describe("POST /api/auth/login (field app sign-in)", () => {
   it("refuses an empty body", async () => {
-    expect(await json("/api/auth/login", 400, "POST", {})).toEqual({ error: "request body missing" });
+    expect(await json("/api/auth/login", 400, "POST", {})).toEqual({
+      error: "request body missing",
+    });
   });
 
   it("refuses a missing password", async () => {
@@ -93,13 +99,17 @@ describe("POST /api/auth/login (field app sign-in)", () => {
   });
 
   it("refuses an unknown user", async () => {
-    expect(await json("/api/auth/login", 401, "POST", { name: "contract-no-such-user", password: "x" })).toEqual({
+    expect(
+      await json("/api/auth/login", 401, "POST", { name: "contract-no-such-user", password: "x" }),
+    ).toEqual({
       error: "invalid credentials",
     });
   });
 
   it("refuses a wrong password", async () => {
-    expect(await json("/api/auth/login", 401, "POST", { ...SEED_ADMIN, password: "wrong" })).toEqual({
+    expect(
+      await json("/api/auth/login", 401, "POST", { ...SEED_ADMIN, password: "wrong" }),
+    ).toEqual({
       error: "credentials invalid",
     });
   });
@@ -120,7 +130,9 @@ describe("GET /api/auth/user-state", () => {
   });
 
   it("answers 404 for a user that does not exist", async () => {
-    expect(await json("/api/auth/user-state?user_id=999999", 404)).toEqual({ error: "user not found" });
+    expect(await json("/api/auth/user-state?user_id=999999", 404)).toEqual({
+      error: "user not found",
+    });
   });
 
   it("returns role and is_active for a user that exists", async () => {
@@ -132,15 +144,24 @@ describe("GET /api/auth/user-state", () => {
 
 describe("POST /api/auth/admin-login errors", () => {
   it("refuses an empty body", async () => {
-    expect(await json("/api/auth/admin-login", 400, "POST", {})).toEqual({ error: "missing request body" });
+    expect(await json("/api/auth/admin-login", 400, "POST", {})).toEqual({
+      error: "missing request body",
+    });
   });
 
   it("refuses a missing password", async () => {
-    expect(await json("/api/auth/admin-login", 400, "POST", { name: "admin" })).toEqual({ error: "missing fields" });
+    expect(await json("/api/auth/admin-login", 400, "POST", { name: "admin" })).toEqual({
+      error: "missing fields",
+    });
   });
 
   it("refuses an unknown user", async () => {
-    expect(await json("/api/auth/admin-login", 401, "POST", { name: "contract-no-such-user", password: "x" })).toEqual({
+    expect(
+      await json("/api/auth/admin-login", 401, "POST", {
+        name: "contract-no-such-user",
+        password: "x",
+      }),
+    ).toEqual({
       error: "invalid creds",
     });
   });
@@ -148,15 +169,21 @@ describe("POST /api/auth/admin-login errors", () => {
 
 describe("Other sign-in errors", () => {
   it("POST /api/auth/google-admin refuses a body without id_token", async () => {
-    expect(await json("/api/auth/google-admin", 400, "POST", {})).toEqual({ error: "google id_token missing" });
+    expect(await json("/api/auth/google-admin", 400, "POST", {})).toEqual({
+      error: "google id_token missing",
+    });
   });
 
   it("POST /api/auth/admin-refresh refuses a body without refresh_token", async () => {
-    expect(await json("/api/auth/admin-refresh", 400, "POST", {})).toEqual({ error: "refresh_token required" });
+    expect(await json("/api/auth/admin-refresh", 400, "POST", {})).toEqual({
+      error: "refresh_token required",
+    });
   });
 
   it("POST /api/auth/admin-refresh refuses a made-up refresh token", async () => {
-    expect(await json("/api/auth/admin-refresh", 401, "POST", { refresh_token: "not-a-real-token" })).toEqual({
+    expect(
+      await json("/api/auth/admin-refresh", 401, "POST", { refresh_token: "not-a-real-token" }),
+    ).toEqual({
       error: "invalid refresh token",
     });
   });
@@ -257,27 +284,42 @@ describe.runIf(WRITES_ON)("Signed-in admin actions (local stack only)", () => {
   });
 
   it("lets the new user sign in on the field app", async () => {
-    const body = await json("/api/auth/login", 200, "POST", { name: TEST_USER.name, password: TEST_USER.password });
+    const body = await json("/api/auth/login", 200, "POST", {
+      name: TEST_USER.name,
+      password: TEST_USER.password,
+    });
     expect(body).toEqual({ user_id: testUserId, role: TEST_USER.role });
   });
 
   it("disables the user, after which sign-in answers 403", async () => {
-    const reply = await call(`/api/users/${String(testUserId)}`, "PUT", { is_active: false }, access);
+    const reply = await call(
+      `/api/users/${String(testUserId)}`,
+      "PUT",
+      { is_active: false },
+      access,
+    );
     expect(reply.status).toBe(200);
     expect(await json(`/api/auth/user-state?user_id=${String(testUserId)}`, 200)).toEqual({
       role: TEST_USER.role,
       is_active: false,
     });
     expect(
-      await json("/api/auth/login", 403, "POST", { name: TEST_USER.name, password: TEST_USER.password }),
+      await json("/api/auth/login", 403, "POST", {
+        name: TEST_USER.name,
+        password: TEST_USER.password,
+      }),
     ).toEqual({ error: "account disabled" });
   });
 
   it("deletes the user, after which user-state answers 404", async () => {
-    expect(await json(`/api/users/${String(testUserId)}`, 200, "DELETE", undefined, access)).toEqual({
+    expect(
+      await json(`/api/users/${String(testUserId)}`, 200, "DELETE", undefined, access),
+    ).toEqual({
       status: "deleted",
     });
-    expect(await json(`/api/auth/user-state?user_id=${String(testUserId)}`, 404)).toEqual({ error: "user not found" });
+    expect(await json(`/api/auth/user-state?user_id=${String(testUserId)}`, 404)).toEqual({
+      error: "user not found",
+    });
   });
 
   it("refreshes the tokens", async () => {
