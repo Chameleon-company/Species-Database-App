@@ -145,6 +145,18 @@ describe("extractPageImage", () => {
     ['<textarea>"</textarea><meta property="og:image" content="/z7.jpg">', "/z7.jpg"],
     ['<scripts><meta property="og:image" content="/z8.jpg">', "/z8.jpg"],
     ['<!-- <meta property="og:image" content="/z10.jpg">', "/z10.jpg"],
+    [
+      '<script>x="<meta property=og:image content=/old.jpg>"</script ><meta property="og:image" content="/z17.jpg">',
+      "/z17.jpg",
+    ],
+    [
+      '<script>x="<meta property=og:image content=/old.jpg>"</script/><meta property="og:image" content="/z18.jpg">',
+      "/z18.jpg",
+    ],
+    [
+      '<script>x="<meta property=og:image content=/old.jpg>"</script\n><meta property="og:image" content="/z19.jpg">',
+      "/z19.jpg",
+    ],
     ['<script><meta property="og:image" content="/z11.jpg">', "/z11.jpg"],
     ['<a title="<title>"></a><meta property="og:image" content="/z12.jpg">', "/z12.jpg"],
     ['<!--><meta property="og:image" content="/z13.jpg"><!-- x -->', "/z13.jpg"],
@@ -203,6 +215,7 @@ describe("extractPageImage", () => {
     `<meta property="og:image" content="/a.jpg><meta property='og:image' content='/b.jpg'>`,
     '<meta property="og:image" content="/a.jpg"',
     '<meta\u00a0 property="og:image" content="/a.jpg">',
+    `<title x='><script>x="<meta property=og:image content=/old.jpg>"</script><meta property=og:image content=/new.jpg>`,
   ])("finds nothing in %s", (html) => {
     expect(extractPageImage(html)).toBeNull();
   });
@@ -636,6 +649,18 @@ describe("resolveWith", () => {
     controller.abort();
     controller.abort();
     expect(cancels.count).toBe(1);
+  });
+
+  it("rejects with DnsFailure when a query throws", async () => {
+    const throwing = {
+      resolve4: () => {
+        throw new TypeError("channel destroyed");
+      },
+      resolve6: (_: string, done: (error: unknown, addresses: string[]) => void) =>
+        done(Object.assign(new Error("ENODATA"), { code: "ENODATA" }), []),
+      cancel: () => {},
+    } as unknown as DnsQueries;
+    await expect(resolveWith(throwing)("a.test")).rejects.toBeInstanceOf(DnsFailure);
   });
 
   it("rejects with DnsFailure when the signal has already aborted", async () => {

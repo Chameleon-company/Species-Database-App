@@ -81,15 +81,20 @@ const query = (queries: DnsQueries, family: 4 | 6, host: string) =>
           ? { addresses: [], failed: !NO_ADDRESS.has(error.code ?? "") }
           : { addresses: addresses.map((address) => ({ address, family })), failed: false },
       );
-    if (family === 4) queries.resolve4(host, answer);
-    else queries.resolve6(host, answer);
+    try {
+      if (family === 4) queries.resolve4(host, answer);
+      else queries.resolve6(host, answer);
+    } catch {
+      resolve({ addresses: [], failed: true });
+    }
   });
 
 /**
  * A `Resolve` over the A and AAAA queries of `queries`. Returns the addresses of each family that
- * answered. With no address, rejects with a plain `Error` when each query gave ENOTFOUND, ENODATA,
- * EBADNAME or no record, else with `DnsFailure`. Rejects with `DnsFailure` when `signal` has
- * aborted. Calls `queries.cancel()` when `signal` aborts, so `queries` must serve this call only.
+ * answered. With no address, it rejects as follows. A plain `Error` when each query gave
+ * ENOTFOUND, ENODATA, EBADNAME or no record. `DnsFailure` for any other error or a throw.
+ * `DnsFailure` when `signal` has aborted. Calls `queries.cancel()` when `signal` aborts. Use
+ * `queries` for one call only.
  */
 export const resolveWith =
   (queries: DnsQueries): Resolve =>
@@ -197,33 +202,35 @@ function readAttributes(html: string, start: number) {
   return { attributes, end: -1 };
 }
 
-const COMMENT_END = /--!?>/g;
+const PAGE_ENDS = -2;
 
 /**
- * The index after the comment or raw text element at `match`, or -1 when it does not close. A raw
- * text element closes at `</name` followed by a space, `/` or `>`.
+ * The index after the comment or raw text element at `match`. -1 when it does not close.
+ * `PAGE_ENDS` when its start tag does not end. A raw text element closes at `</name` followed by
+ * a space, `/` or `>`.
  */
 function skip(html: string, match: RegExpExecArray) {
   if (match[0] === "<!--") {
     const at = match.index + 4;
     if (html[at] === ">") return at + 1;
     if (html.startsWith("->", at)) return at + 2;
-    COMMENT_END.lastIndex = at;
-    const close = COMMENT_END.exec(html);
-    return close ? close.index + close[0].length : -1;
+    const close = /--!?>/g;
+    close.lastIndex = at;
+    const found = close.exec(html);
+    return found ? found.index + found[0].length : -1;
   }
   const { end } = readAttributes(html, match.index + match[0].length);
-  if (end === -1) return -1;
+  if (end === -1) return PAGE_ENDS;
   const closing = new RegExp(`</${match[1]}(?=[ \\t\\n\\r\\f/>])`, "gi");
   closing.lastIndex = end + 1;
-  const close = closing.exec(html);
-  return close ? close.index : -1;
+  const found = closing.exec(html);
+  return found ? found.index : -1;
 }
 
 /**
  * The attributes of each `<meta>` tag of `html`, in O(n) time. Skips comments and the content of
- * `script`, `style`, `textarea` and `title` elements. A comment or element that does not close is
- * not skipped.
+ * `script`, `style`, `textarea` and `title` elements. Does not skip a comment or an element that
+ * does not close. Stops at a start tag that does not end.
  */
 function metaTags(html: string) {
   const tags: Map<string, string>[] = [];
@@ -233,6 +240,7 @@ function metaTags(html: string) {
     const name = match[1]?.toLowerCase() ?? "<!--";
     if (name !== "meta") {
       const next = unclosed.has(name) ? -1 : skip(html, match);
+      if (next === PAGE_ENDS) break;
       if (next === -1) unclosed.add(name);
       else opening.lastIndex = next;
       continue;
