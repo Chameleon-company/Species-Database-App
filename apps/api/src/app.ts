@@ -4,9 +4,10 @@ import { bundleEtag, createBundleCache, matchesEtag } from "./bundle-cache.ts";
 import { allowOrigins } from "./cors.ts";
 import type { Db } from "./db.ts";
 import { media, species_en } from "./db/schema.ts";
-import { failure, readObject, send } from "./json.ts";
+import { failure, send, withObject } from "./json.ts";
 import { deleteMedia, updateMedia } from "./media.ts";
 import { requireAdmin } from "./require-admin.ts";
+import type { ImageResolver } from "./resolve-image.ts";
 import { createSpecies, deleteSpecies, updateSpecies } from "./species.ts";
 import type { Storage } from "./storage.ts";
 import { parseVersion, readChanges, readIncremental } from "./sync.ts";
@@ -53,18 +54,23 @@ const idOf = (c: Context) => {
 /**
  * The API as a runtime-neutral Hono app. Adapters such as server.ts serve it.
  * `guardAdmin` runs before each admin route. Only tests replace it. Without `storage`, a file
- * upload answers 503. One upload runs at a time, because its file is in memory.
+ * upload answers 503. One upload runs at a time, because its file is in memory. Without
+ * `resolveImage`, `/api/resolve-image` answers 503, and without `privacyPage`, `/privacy` does.
  */
 export function createApp({
   db,
   corsOrigins = [],
   storage = null,
   guardAdmin = requireAdmin,
+  resolveImage = null,
+  privacyPage = null,
 }: {
   db: Db;
   corsOrigins?: string[];
   storage?: Storage | null;
   guardAdmin?: MiddlewareHandler;
+  resolveImage?: ImageResolver | null;
+  privacyPage?: string | null;
 }) {
   const app = new Hono();
   const oneUpload = createQueue();
@@ -78,6 +84,12 @@ export function createApp({
   });
 
   app.get("/api/health", (c) => c.json({ status: "ok" }));
+
+  app.get("/privacy", (c) =>
+    privacyPage === null
+      ? c.json({ error: "privacy page is not configured" }, 503)
+      : c.html(privacyPage),
+  );
 
   // 500: the database does not answer. 503: it answers, but a changelog trigger is missing or
   // disabled. Then the bundle cache could serve stale data, so Render must not send traffic here.
@@ -134,18 +146,13 @@ export function createApp({
     c.json(await db.select().from(media).orderBy(desc(media.media_id))),
   );
 
-  app.post("/species", guardAdmin, async (c) => {
-    const body = await readObject(c);
-    return send(c, body ? await createSpecies(db, body) : failure(400, "missing Json body"));
-  });
+  app.post("/species", guardAdmin, async (c) =>
+    send(c, await withObject(c, "missing Json body", (body) => createSpecies(db, body))),
+  );
 
-  app.put(SPECIES, guardAdmin, async (c) => {
-    const body = await readObject(c);
-    return send(
-      c,
-      body ? await updateSpecies(db, idOf(c), body) : failure(400, "missing Json body"),
-    );
-  });
+  app.put(SPECIES, guardAdmin, async (c) =>
+    send(c, await withObject(c, "missing Json body", (body) => updateSpecies(db, idOf(c), body))),
+  );
 
   app.delete(SPECIES, guardAdmin, async (c) => send(c, await deleteSpecies(db, idOf(c))));
 
@@ -158,12 +165,20 @@ export function createApp({
     ),
   );
 
-  app.put(MEDIA, guardAdmin, async (c) => {
-    const body = await readObject(c);
-    return send(c, body ? await updateMedia(db, idOf(c), body) : failure(400, "missing JSON body"));
-  });
+  app.put(MEDIA, guardAdmin, async (c) =>
+    send(c, await withObject(c, "missing JSON body", (body) => updateMedia(db, idOf(c), body))),
+  );
 
   app.delete(MEDIA, guardAdmin, async (c) => send(c, await deleteMedia(db, idOf(c))));
+
+  app.get("/api/resolve-image", guardAdmin, async (c) =>
+    send(
+      c,
+      resolveImage
+        ? await resolveImage(c.req.query("url"))
+        : failure(503, "image lookup is not configured"),
+    ),
+  );
 
   for (const [path, allow] of allowedMethods(app)) {
     app.options(path, (c) => c.html("", 200, { Allow: allow }));

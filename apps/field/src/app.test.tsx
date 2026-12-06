@@ -12,7 +12,7 @@ const page = (path: string) =>
 
 describe("App", () => {
   it.each(["/", "/index.html"])("shows the home page at %s", (path) => {
-    expect(page(path)).toContain("Loading species…");
+    expect(page(path)).toContain("Loading...");
   });
 
   it.each(["/species/9", "/index.htm", "/index.html/x"])(

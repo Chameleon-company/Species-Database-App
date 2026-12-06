@@ -5,6 +5,7 @@ Flask API for the Rai Matak Species Guide. Base URL in local development is `htt
 The new Hono API in `apps/api` runs at `http://127.0.0.1:3000` in local development.
 It serves `/api/health` and `/health`.
 It also serves the [read routes](#read-routes-on-the-hono-api) and the [write routes](#write-routes-on-the-hono-api).
+It also serves the [image link check and the privacy page](#image-link-check-and-privacy-page-on-the-hono-api).
 Every other route is on Flask only.
 
 This document describes the API as it stands on the `backend` branch, which is `master` plus the six features listed under [Recent additions](#recent-additions).
@@ -365,6 +366,12 @@ BMP, TIFF, ICO, JPEG 2000, PSD and AVIF images are `415` on both.
 - A body that is not a JSON object, or has another `Content-Type`, is `400` with `missing Json body`.
   Flask answers `400`, `415` or `500`.
   `missing JSON body` is the text for `/upload-media/<media_id>`.
+- A body sent as JSON that is over 1 MB is `413` with `the JSON body is too large`.
+  A large array or broken JSON is also `413`.
+  A body with another Content-Type stays `400` at any size, and the API reads none of it.
+  A Content-Length over 1 MB is refused before the API reads the body.
+  In all other cases, the API stops reading once the body passes 1 MB.
+  Flask reads a body of any size.
 - `POST /species` with a missing field is `400` with the field names.
   Flask answers `500`.
   `definition` and `definition_tetum` are optional on both.
@@ -408,6 +415,135 @@ BMP, TIFF, ICO, JPEG 2000, PSD and AVIF images are `415` on both.
   Flask stores it when the form was whole.
 - A chunked body over the request limit is `413` with `the file is too large`.
   Flask reads it and answers with the limit of the media type.
+
+## Image link check and privacy page on the Hono API
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/resolve-image?url=<url>` | Admin | Finds the image behind a link |
+| GET | `/privacy` | Public | The privacy policy page |
+
+For an image link, `/api/resolve-image` returns the link.
+For a page, it returns the first image link that it finds for these keys, in this order:
+
+1. `og:image:secure_url`
+2. `og:image:url`
+3. `og:image`
+4. `twitter:image:src`
+5. `twitter:image`
+
+A meta tag can give the key in its `property` or its `name` attribute.
+A `property` can hold several keys, separated by whitespace after decoding, as RDFa allows.
+A `name` holds one key, as in HTML.
+metascraper matches each attribute as one key.
+The API skips a tag whose `content` is blank after decoding.
+The key order follows the meta keys of `metascraper-image`.
+The API does not read JSON-LD or `<img>` tags, as metascraper does after the meta keys.
+
+`apps/api/src/resolve-image.ts` holds the image check.
+It asks DNS directly for the A and AAAA addresses of a host.
+Each lookup reads the name servers of the system again.
+The lookup does not use the libuv thread pool.
+Each query stops after 2 tries of 2 seconds for each name server.
+The 6 second request limit cancels the queries of a call that waits longer.
+The lookup does not read `/etc/hosts`.
+When the A or the AAAA query fails, the lookup uses the addresses of the other query.
+It fetches only http and https URLs.
+It fetches only from a host whose every address from DNS is public.
+The socket connects to the same addresses that the check passed.
+A DNS change between the check and the request thus cannot reach a private address.
+Node skips a custom DNS lookup for an IP address in the URL.
+The check tests such an address before the request.
+The check runs again for each redirect.
+The API makes at most 5 requests for one call.
+The image URL in a page passes the same check.
+
+An IPv4 address is public when it is outside the IANA special-purpose blocks.
+Multicast and `240.0.0.0/4` are not public.
+An IPv6 address is public when it is in `2000::/3`.
+`2001::/23`, `2001:db8::/32`, `2002::/16` and `3fff::/20` are not public.
+IPv4-mapped, NAT64, unique local and link-local IPv6 addresses are outside `2000::/3`.
+
+Each request stops after 6 seconds.
+That limit covers the response body and the check of the page image.
+One call makes up to 5 requests, and can thus take up to 30 seconds.
+The route has no limit on calls at the same time, as on Flask.
+Only an admin can call it.
+`apps/api/test/read-routes.test.ts` checks that the route answers `401` without an admin session.
+On a stop signal, `server.ts` waits 10 seconds for open requests.
+A call that is still open then gets a closed connection, not a `502`.
+
+`apps/api/src/privacy.html` is the one copy of the privacy page.
+Flask serves the same file until SDA-B08 removes Flask.
+The formatter skips the file.
+Both APIs thus send the same body, but not the same headers.
+The Hono API reads the file once, at start.
+The legacy field app links to `/privacy` on the Flask host.
+The links are fixed in `apps/field-legacy/login.html` and `apps/field-legacy/login_tetum.html`.
+They do not use the API address in `scripts/config.js`.
+SDA-B07 must change these two links when it moves the API address.
+`apps/android/capacitor.config.ts` builds the Android app from `apps/field-legacy`.
+An Android build that a user installed keeps the Flask link until the user installs a new build.
+SDA-B08 must keep this in mind before it removes the Flask host.
+
+### Differences from Flask
+
+- Each request stops after 6 seconds, from the request to the end of the checks.
+  Flask has a 6 second limit to connect and a 6 second limit for each read.
+- The API reads a page up to 1 MB, and searches only that part.
+  Flask reads all of the page.
+- The API finds the meta tags with a scan that takes a time in proportion to the page size.
+  The Flask regular expressions can run for minutes on a hostile page.
+- A failed request is `502` with `failed to fetch url`.
+  Flask adds the exception text.
+- The API reads the media type of the response without case, as RFC 9110 says.
+  Flask takes a response as an image only when its `Content-Type` starts with `image/` in lower case.
+- A response with a status of 400 or more is `502` with `failed to fetch url`.
+  Flask uses the error page, and can return the image of that page.
+- The API drops a user name and password from the URL.
+  Flask sends them to the host.
+- The API decodes the five XML entities, such as `&amp;`, and numeric references in the page image link.
+  It also decodes the HTML upper-case forms `&AMP;`, `&QUOT;`, `&LT;` and `&GT;`.
+  It does not decode other named references, such as `&nbsp;`.
+  It decodes a numeric reference without a `;`, as HTML does.
+  It decodes a named reference without a `;`, such as `&amp`, only when no `=`, letter or digit follows.
+  A reference from `&#128;` to `&#159;` stays a control character, and does not map to windows-1252.
+  Flask returns the link as the page has it.
+- The API trims the controls and spaces from U+0000 to U+0020 at both ends of the link.
+  It skips a link that is blank after it decodes and trims it.
+  Flask returns the link as the page has it, also when it is blank.
+- The API reads the attributes of a meta tag as HTML does.
+  A quoted value can hold `>`, and the value can be without quotes.
+  Text inside the value of one attribute is not a second attribute.
+  The API reads the attributes of every start tag and end tag.
+  A `<` in a quoted value does not start a tag.
+  It skips comments, bogus comments such as `<!DOCTYPE>`, and the content of raw text elements such as `script`, `style` and `title`.
+  It reads the content of `noscript` as markup, as a crawler that does not run scripts does.
+  It stops at a comment, tag or raw text element that does not end, as HTML does.
+  For example, the rest of the page after an unclosed `<!--` is a comment.
+  It does not know that a `title` inside `svg` is not a raw text element.
+  Flask uses regular expressions, which can take `data-content` for `content`.
+- The API reads more image keys, and reads each key from `property` or `name`.
+  Flask reads only `og:image` from `property` and `twitter:image` from `name`.
+  The API decodes character references in `property` and `name` before it matches a key.
+  It decodes the same references as in the link, and not `&colon;` or other named references.
+  It matches each whitespace-separated word of `property`, as RDFa allows several keys there.
+  Flask matches a key without case, but does not decode references or split words.
+  For example, Flask finds no image on a page that has only `<meta name="og:image">`.
+- The API refuses some addresses that Flask allows.
+  Examples are `100.64.0.0/10`, `192.88.99.0/24` and IPv6 addresses outside `2000::/3`, such as `fec0::/10`.
+- The API does not read `/etc/hosts`.
+  Flask asks the operating system, which reads it.
+- `resolved_url` is the URL in its normal form.
+  For example, it has a `/` after the host.
+- A redirect to a private address on the fifth request is `502` with `too many redirects`.
+  Flask answers `400`, because it checks the address before it counts the request.
+- A host that does not resolve is `400` with `url points to a disallowed destination`, as on Flask.
+- A DNS server that fails or does not answer gives `502` with `failed to fetch url`.
+  This applies only when the other query gives no address.
+  A DNS query that throws counts as a failed query.
+  A malformed host name, such as `a..b.example`, gives `400`.
+  Flask gives `400` with `url points to a disallowed destination`.
 
 ## Recent additions
 

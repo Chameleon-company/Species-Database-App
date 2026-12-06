@@ -372,22 +372,26 @@ describe("a path that no route has", () => {
 const HEAD_STATUS: Record<string, number> = {
   "/api/bundle": 200,
   "/api/health": 200,
+  "/api/resolve-image": 401,
   "/api/species/changes": 400,
   "/api/species/incremental": 400,
   "/health": 200,
+  "/privacy": 200,
   "/upload-media": 401,
 };
 
 describe("every GET route", () => {
   it("answers 405 with Allow to other methods, and lists the methods for OPTIONS", async () => {
-    const app = createApp({ db: local.db });
+    const app = createApp({ db: local.db, privacyPage: "" });
     const paths = [...new Set(app.routes.filter((r) => r.method === "GET").map((r) => r.path))];
     expect(paths.sort()).toEqual([
       "/api/bundle",
       "/api/health",
+      "/api/resolve-image",
       "/api/species/changes",
       "/api/species/incremental",
       "/health",
+      "/privacy",
       "/upload-media",
     ]);
     const allow = "OPTIONS, HEAD, GET";

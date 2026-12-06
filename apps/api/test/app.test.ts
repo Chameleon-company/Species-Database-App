@@ -23,6 +23,23 @@ describe("GET /api/health", () => {
   });
 });
 
+describe("GET /privacy", () => {
+  it("serves the page as HTML to anyone", async () => {
+    const res = await createApp({ db: local.db, privacyPage: "<title>Privacy</title>" }).request(
+      "/privacy",
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+    expect(await res.text()).toBe("<title>Privacy</title>");
+  });
+
+  it("answers 503 when the app has no page", async () => {
+    const res = await app.request("/privacy");
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "privacy page is not configured" });
+  });
+});
+
 describe("GET /health", () => {
   it("returns healthy when the database answers", async () => {
     const res = await app.request("/health");
@@ -127,7 +144,7 @@ describe("server.ts with CORS_ORIGINS", () => {
 });
 
 describe("server.ts without the Storage variables", () => {
-  it("serves /health and the read routes, and the upload answers through the guard", async () => {
+  it("serves /health, the read routes and the privacy page, and the upload answers through the guard", async () => {
     const port = await freePort();
     const server = spawn(process.execPath, ["src/server.ts"], {
       cwd: new URL("..", import.meta.url),
@@ -143,7 +160,7 @@ describe("server.ts without the Storage variables", () => {
     try {
       await expect.poll(() => output, { timeout: 10_000 }).toContain("API on");
       const base = `http://127.0.0.1:${port}`;
-      for (const path of ["/health", "/api/bundle"]) {
+      for (const path of ["/health", "/api/bundle", "/privacy"]) {
         expect([path, (await fetch(base + path)).status]).toEqual([path, 200]);
       }
       const upload = await fetch(`${base}/upload-media/file`, { method: "POST", body: "x" });
