@@ -259,7 +259,7 @@
   "offlineDataDeleted": "Offline data deleted. It downloads again the next time you open the app online.",
   "offlineDeleteFailed": "Could not delete the offline data. Reload the app and try again.",
   "offlineOpenFailed": "Could not open the offline data. Reload the app and try again.",
-  "storageFull": "The phone is full. Free some space to download the rest."
+  "storageFull": "The phone is full. Free some space to download the rest.",
   "appName": "Fini Species Database",
   "appShortName": "Fini",
   "updateReady": "A new version is ready.",
