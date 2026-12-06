@@ -306,18 +306,25 @@ const IMAGE_KEYS = [
   "twitter:image",
 ];
 
+/** `text` without ASCII whitespace at its start and end, as HTML and URL parsing trim. */
+const trimAscii = (text: string) => text.replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, "");
+
 /**
- * The trimmed `content` of the first meta tag for the first key of `IMAGE_KEYS` that a tag has,
- * with character references decoded, or `null`. Skips a tag whose `content` is blank. A tag has a key in its `property` or its `name`.
- * Attribute names and keys match without case. Values may be quoted or not. Runs in O(n) time.
+ * The decoded and trimmed `content` of the first meta tag for the first key of `IMAGE_KEYS`, or
+ * `null`. Skips a tag whose `content` is blank after decoding. A tag has a key in its `property`
+ * or its `name`. Attribute names and keys match without case. Values may be quoted or not. Runs
+ * in O(n) time.
  */
 export function extractPageImage(html: string): string | null {
-  const tags = metaTags(html).filter((tag) => tag.get("content")?.trim());
+  const links = metaTags(html).flatMap((tag) => {
+    const link = trimAscii(decodeEntities(tag.get("content") ?? ""));
+    if (!link) return [];
+    const keys = [tag.get("property"), tag.get("name")].map((key) => key?.toLowerCase());
+    return [{ keys, link }];
+  });
   for (const key of IMAGE_KEYS) {
-    const tag = tags.find(
-      (tag) => tag.get("property")?.toLowerCase() === key || tag.get("name")?.toLowerCase() === key,
-    );
-    if (tag) return decodeEntities(tag.get("content")?.trim() ?? "");
+    const found = links.find(({ keys }) => keys.includes(key));
+    if (found) return found.link;
   }
   return null;
 }
