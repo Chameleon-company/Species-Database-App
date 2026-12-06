@@ -135,6 +135,64 @@ describe("every admin write route", () => {
     },
   );
 
+  const jsonRoutes = routes.filter(
+    ([method, path]) => method !== "DELETE" && !path.endsWith("/file"),
+  );
+  const MB = 1024 * 1024;
+  const json = { "Content-Type": "application/json" };
+
+  it.each(jsonRoutes)(
+    "%s %s answers 413 to a Content-Length over 1 MB, and reads no body",
+    async (method, path) => {
+      const app = createApp({ db: untouchable, guardAdmin: (_, next) => next() });
+      let pulled = 0;
+      const body = new ReadableStream({ pull: () => void (pulled += 1) }, { highWaterMark: 0 });
+      const headers = { ...json, "Content-Length": String(MB + 1) };
+      const init = { method, body, duplex: "half", headers } as RequestInit;
+      const res = await app.request(path, init);
+      expect([res.status, await res.json(), pulled]).toEqual([
+        413,
+        { error: "the JSON body is too large" },
+        0,
+      ]);
+    },
+  );
+
+  it.each(
+    jsonRoutes.flatMap(([method, path]) => [
+      [method, path, "no Content-Length", {}],
+      [method, path, "a Content-Length of 100", { "Content-Length": "100" }],
+    ]),
+  )("%s %s stops reading past 1 MB with %s and answers 413", async (method, path, _, length) => {
+    const app = createApp({ db: untouchable, guardAdmin: (_, next) => next() });
+    let sent = 0;
+    const chunk = new Uint8Array(64 * 1024).fill(0x20);
+    const body = new ReadableStream({
+      pull(controller) {
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    const headers = { ...json, ...length };
+    const init = { method, body, duplex: "half", headers } as RequestInit;
+    const res = await app.request(path, init);
+    expect([res.status, await res.json()]).toEqual([413, { error: "the JSON body is too large" }]);
+    expect(sent).toBeLessThan(2 * MB);
+  });
+
+  it.each([
+    ["no Content-Length", {}],
+    ["its Content-Length", { "Content-Length": String(MB) }],
+  ])("reads a JSON body of exactly 1 MB with %s", async (_, length) => {
+    const app = createApp({ db: untouchable, guardAdmin: (_, next) => next() });
+    const text = '{"common_name":1}';
+    const body = text + " ".repeat(MB - text.length);
+    const headers = { ...json, ...length };
+    const res = await app.request("/species", { method: "POST", body, headers });
+    expect(res.status).toBe(400);
+    expect(await res.json()).not.toEqual({ error: "missing Json body" });
+  });
+
   it.each([
     ["/species", "OPTIONS, POST"],
     ["/api/species/1", "OPTIONS, PUT, DELETE"],
