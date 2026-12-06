@@ -7,6 +7,7 @@
     "apps/admin",
     "apps/android",
     "apps/android/android",
+    "apps/api/src/privacy.html",
     "apps/field-legacy",
     "docker-compose.yml",
     "docs",

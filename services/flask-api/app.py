@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_file
 from werkzeug.utils import secure_filename
 from datetime import datetime
 import tempfile
@@ -107,9 +107,13 @@ def home():
        return render_template("index.html", frontend_url=FRONTEND_URL)
 
 
+PRIVACY_PAGE = Path(__file__).resolve().parents[2] / "apps" / "api" / "src" / "privacy.html"
+
+
 @app.route("/privacy", methods=["GET"])
 def privacy_policy():
-    return render_template("privacy.html")
+    """Serves the privacy page that the Hono API also serves, from apps/api/src."""
+    return send_file(PRIVACY_PAGE, mimetype="text/html")
 
 
 def extract_page_image(html: str):

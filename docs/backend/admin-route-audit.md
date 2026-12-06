@@ -1,6 +1,8 @@
 # Admin route audit (SDA-S04)
 
 Every route in the Flask API (`services/flask-api`), who can call it and why.
+This page covers Flask only.
+For the routes on the Hono API, see [API.md](API.md).
 Audited on `master`, November 2026. Decisions on `/api/health` and
 `/api/ai/identify` from the backend lead (Omar).
 

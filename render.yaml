@@ -10,6 +10,7 @@ services:
     buildFilter:
       paths:
         - services/flask-api/**
+        - apps/api/src/privacy.html
         - ml/training/species_detector_mobilenetv2.tflite
         - ml/training/class_labels.txt
         - .python-version

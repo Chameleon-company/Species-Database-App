@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { parseOrigins } from "./cors.ts";
 import { POOL_CLOSE_SECONDS, checksCertificate, createDb, isLocalHost } from "./db.ts";
+import { createImageResolver } from "./resolve-image.ts";
 import { createStorage } from "./storage.ts";
 
 function fail(message: string): never {
@@ -47,7 +49,13 @@ if (!storage) {
     "File upload is off. SUPABASE_URL or SUPABASE_KEY is missing or not valid, or SUPABASE_PUBLIC_URL is not valid.",
   );
 }
-const app = createApp({ db, storage, corsOrigins: parseOrigins(process.env.CORS_ORIGINS) });
+const app = createApp({
+  db,
+  storage,
+  corsOrigins: parseOrigins(process.env.CORS_ORIGINS),
+  resolveImage: createImageResolver(),
+  privacyPage: readFileSync(new URL("privacy.html", import.meta.url), "utf8"),
+});
 const hostname = process.env.HOST || "127.0.0.1";
 
 const server = serve({ fetch: app.fetch, hostname, port: readPort() }, ({ address, port }) => {
