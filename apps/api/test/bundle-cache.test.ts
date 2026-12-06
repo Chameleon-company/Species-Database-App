@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { bundleEtag, matchesEtag } from "../src/bundle-cache.ts";
+import { bundleEtag, createBundleCache, matchesEtag } from "../src/bundle-cache.ts";
 import type { Db } from "../src/db.ts";
 import { changelog, species_en } from "../src/db/schema.ts";
 import { createLocalDb } from "./local-db.ts";
@@ -135,6 +135,43 @@ describe("GET /api/bundle ETag", () => {
       expect(new Set(bodies).size).toBe(1);
       expect(reads()).toBe(1);
     }));
+});
+
+describe("createBundleCache when reads finish out of order", () => {
+  /** A reader whose every call waits until the test finishes it with `finish(call, version)`. */
+  function controlledReader() {
+    const waiting: ((version: number) => void)[] = [];
+    const read = () =>
+      new Promise<{ version: number }>((resolve) => {
+        waiting.push((version) => resolve({ version }));
+      });
+    return {
+      read,
+      calls: () => waiting.length,
+      finish: (call: number, version: number) => waiting[call - 1]?.(version),
+    };
+  }
+
+  it("keeps the newest bundle when an older read finishes last", async () => {
+    const reader = controlledReader();
+    const cache = createBundleCache(undefined as unknown as Db, reader.read);
+
+    const first = cache.get(5); // read 1 (shared)
+    const second = cache.get(6); // waits for read 1
+    reader.finish(1, 5); // read 1 is too old for `second`, so `second` starts read 2
+    expect((await first).version).toBe(5);
+    await vi.waitFor(() => expect(reader.calls()).toBe(2));
+
+    const third = cache.get(7); // the cache holds version 5, so read 3 starts
+    await vi.waitFor(() => expect(reader.calls()).toBe(3));
+    reader.finish(3, 7);
+    expect((await third).version).toBe(7);
+
+    reader.finish(2, 6); // the older read finishes last
+    expect((await second).version).toBe(6); // its own caller still gets what it read
+    expect((await cache.get(7)).version).toBe(7); // from memory, not from a fourth read
+    expect(reader.calls()).toBe(3);
+  });
 });
 
 describe("matchesEtag", () => {

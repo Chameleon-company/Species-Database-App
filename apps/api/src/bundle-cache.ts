@@ -25,17 +25,25 @@ export function matchesEtag(header: string | undefined, etag: string): boolean {
  * tables. Every change to species or media raises the version in the same transaction as the
  * change (SDA-A12), so the cache cannot serve a bundle without a change that has committed.
  */
-export function createBundleCache(db: Db) {
+export function createBundleCache(
+  db: Db,
+  // Only tests pass another reader, to control which read finishes first.
+  read: (db: Db) => Promise<{ version: number }> = readBundle,
+) {
   let cached: CachedBundle | null = null;
   // The read in progress. Requests that arrive during it wait for it, so a burst of requests
   // after a change reads the tables once, not once per request.
   let loading: Promise<CachedBundle> | null = null;
 
   const load = async (): Promise<CachedBundle> => {
-    const bundle = await readBundle(db);
+    const bundle = await read(db);
     // `readBundle` takes its version and its rows from one snapshot, so they always agree.
-    cached = { version: bundle.version, json: JSON.stringify(bundle) };
-    return cached;
+    const entry = { version: bundle.version, json: JSON.stringify(bundle) };
+    // Two reads can overlap (the re-read in `get` runs beside a shared one), and the older one
+    // can finish last. Never replace a newer bundle with an older one. The caller still gets
+    // the entry it read, which is what it asked for.
+    if (!cached || entry.version >= cached.version) cached = entry;
+    return entry;
   };
 
   return {

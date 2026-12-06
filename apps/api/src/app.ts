@@ -10,6 +10,7 @@ import { requireAdmin } from "./require-admin.ts";
 import { createSpecies, deleteSpecies, updateSpecies } from "./species.ts";
 import type { Storage } from "./storage.ts";
 import { parseVersion, readChanges, readIncremental } from "./sync.ts";
+import { missingSyncTriggers } from "./sync-triggers.ts";
 import { createQueue, uploadFile } from "./upload.ts";
 
 const HEALTH_TIMEOUT_MS = 3000;
@@ -78,15 +79,27 @@ export function createApp({
 
   app.get("/api/health", (c) => c.json({ status: "ok" }));
 
+  // 500: the database does not answer. 503: it answers, but a changelog trigger is missing or
+  // disabled. Then the bundle cache could serve stale data, so Render must not send traffic here.
+  // The two checks run together, so the 3 second limit covers both.
   app.get("/health", async (c) => {
+    let missing: string[];
     try {
-      await within(
+      [, missing] = await within(
         HEALTH_TIMEOUT_MS,
-        db.select({ species_id: species_en.species_id }).from(species_en).limit(1).execute(),
+        Promise.all([
+          db.select({ species_id: species_en.species_id }).from(species_en).limit(1).execute(),
+          missingSyncTriggers(db),
+        ]),
       );
     } catch (error) {
       console.error("health check failed:", error);
       return c.json({ status: "unhealthy", database: "disconnected" }, 500);
+    }
+    if (missing.length > 0) {
+      // The names go to the log only. The public answer does not say which triggers exist.
+      console.error("health check failed: sync triggers missing or disabled:", missing.join(", "));
+      return c.json({ status: "unhealthy", database: "connected", sync_triggers: "missing" }, 503);
     }
     return c.json({ status: "healthy", database: "connected" });
   });
