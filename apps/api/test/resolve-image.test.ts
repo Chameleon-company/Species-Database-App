@@ -144,6 +144,19 @@ describe("extractPageImage", () => {
     ],
     ['<textarea>"</textarea><meta property="og:image" content="/z7.jpg">', "/z7.jpg"],
     ['<scripts><meta property="og:image" content="/z8.jpg">', "/z8.jpg"],
+    ['<!-- <meta property="og:image" content="/z10.jpg">', "/z10.jpg"],
+    ['<script><meta property="og:image" content="/z11.jpg">', "/z11.jpg"],
+    ['<a title="<title>"></a><meta property="og:image" content="/z12.jpg">', "/z12.jpg"],
+    ['<!--><meta property="og:image" content="/z13.jpg"><!-- x -->', "/z13.jpg"],
+    ['<!---><meta property="og:image" content="/z14.jpg"><!-- x -->', "/z14.jpg"],
+    [
+      '<!-- <meta property="og:image" content="/old.jpg"> --!><meta property="og:image" content="/z15.jpg">',
+      "/z15.jpg",
+    ],
+    [
+      `<script>x = "</scripts><meta property='og:image' content='/old.jpg'>";</script><meta property="og:image" content="/z16.jpg">`,
+      "/z16.jpg",
+    ],
     [
       `<script data-x="</script>"><meta property="og:image" content="/old.jpg"></script><meta property="og:image" content="/z9.jpg">`,
       "/z9.jpg",
@@ -172,6 +185,8 @@ describe("extractPageImage", () => {
     megabyteOf("<script>"),
     megabyteOf("<script></script>"),
     megabyteOf("<title><meta "),
+    megabyteOf('<a title="<title>">'),
+    megabyteOf("<!-- <script> <style> "),
   ])("reads a hostile page of 1 MB in under 2 seconds (%#)", (page) => {
     const started = performance.now();
     extractPageImage(page);
@@ -188,8 +203,6 @@ describe("extractPageImage", () => {
     `<meta property="og:image" content="/a.jpg><meta property='og:image' content='/b.jpg'>`,
     '<meta property="og:image" content="/a.jpg"',
     '<meta\u00a0 property="og:image" content="/a.jpg">',
-    '<!-- <meta property="og:image" content="/a.jpg">',
-    '<script><meta property="og:image" content="/a.jpg">',
   ])("finds nothing in %s", (html) => {
     expect(extractPageImage(html)).toBeNull();
   });
@@ -437,6 +450,27 @@ describe("createImageResolver", () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
+  it.each(["link", "page image"])(
+    "aborts the DNS lookup of the %s host at the timeout",
+    async (which) => {
+      const from = await serve(html('<meta property="og:image" content="http://slow.test/a.jpg">'));
+      const signals: AbortSignal[] = [];
+      const recording = createImageResolver({
+        resolve: (host, signal) => {
+          if (host !== "slow.test") return fakeResolve(host);
+          if (signal) signals.push(signal);
+          return new Promise(() => {});
+        },
+        isPublic: (address) => address === SITE,
+        timeoutMs: 300,
+      });
+      const url = which === "link" ? "http://slow.test/" : `http://site.test:${from}/`;
+      expect(await recording(url)).toEqual({ status: 502, body: { error: "failed to fetch url" } });
+      expect(signals).toHaveLength(1);
+      expect(signals[0].aborted).toBe(true);
+    },
+  );
+
   it("follows a relative redirect", async () => {
     const from = await serve((req, res) =>
       req.url === "/new"
@@ -570,14 +604,45 @@ describe("createImageResolver", () => {
 
 describe("resolveWith", () => {
   type Answer = [string | null, string[]];
-  const queries = (v4: Answer, v6: Answer) =>
+  const queries = (v4: Answer, v6: Answer, cancels = { count: 0 }) =>
     ({
       resolve4: (_: string, done: (error: unknown, addresses: string[]) => void) =>
         done(v4[0] ? Object.assign(new Error(v4[0]), { code: v4[0] }) : null, v4[1]),
       resolve6: (_: string, done: (error: unknown, addresses: string[]) => void) =>
         done(v6[0] ? Object.assign(new Error(v6[0]), { code: v6[0] }) : null, v6[1]),
-      cancel: () => {},
+      cancel: () => cancels.count++,
     }) as unknown as DnsQueries;
+
+  it("does not cancel the queries after the lookup ends", async () => {
+    const cancels = { count: 0 };
+    const controller = new AbortController();
+    await resolveWith(queries([null, ["192.0.2.1"]], [null, []], cancels))(
+      "a.test",
+      controller.signal,
+    );
+    controller.abort();
+    expect(cancels.count).toBe(0);
+  });
+
+  it("cancels the queries once when the signal aborts", async () => {
+    const cancels = { count: 0 };
+    const controller = new AbortController();
+    const pending = {
+      resolve4: () => {},
+      resolve6: () => {},
+      cancel: () => cancels.count++,
+    } as unknown as DnsQueries;
+    void resolveWith(pending)("a.test", controller.signal);
+    controller.abort();
+    controller.abort();
+    expect(cancels.count).toBe(1);
+  });
+
+  it("rejects with DnsFailure when the signal has already aborted", async () => {
+    await expect(
+      resolveWith(queries([null, ["192.0.2.1"]], [null, []]))("a.test", AbortSignal.abort()),
+    ).rejects.toBeInstanceOf(DnsFailure);
+  });
 
   it("merges the A and AAAA answers with their families", async () => {
     const resolve = resolveWith(queries([null, ["192.0.2.1"]], [null, ["2001:db8::1"]]));
@@ -635,6 +700,10 @@ describe("resolveWith", () => {
       ["EREFUSED", []],
       ["EREFUSED", []],
     ],
+    [
+      ["EBADRESP", []],
+      ["EOF", []],
+    ],
   ] as [Answer, Answer][])(
     "rejects with DnsFailure when no address came back and a server failed (%#)",
     async (v4, v6) => {
@@ -686,8 +755,8 @@ describe("resolveWith over a real dns.Resolver", () => {
   });
   afterAll(() => dns.close());
 
-  const resolveLocal = () => {
-    const resolver = new Resolver({ timeout: 200, tries: 1 });
+  const resolveLocal = (timeout = 200) => {
+    const resolver = new Resolver({ timeout, tries: 1 });
     resolver.setServers([server]);
     return resolveWith(resolver);
   };
@@ -716,17 +785,13 @@ describe("resolveWith over a real dns.Resolver", () => {
     await expect(resolveLocal()(host)).rejects.toBeInstanceOf(DnsFailure);
   });
 
-  it("cancels the queries when the signal aborts", async () => {
+  it("cancels a query that waits 10 seconds when the signal aborts", async () => {
     const started = performance.now();
     const controller = new AbortController();
-    const lookup = resolveLocal()("silent.test", controller.signal);
+    const lookup = resolveLocal(10_000)("silent.test", controller.signal);
     setTimeout(() => controller.abort(), 20);
     await expect(lookup).rejects.toBeInstanceOf(DnsFailure);
-    expect(performance.now() - started).toBeLessThan(150);
-  });
-
-  it("rejects at once when the signal has already aborted", async () => {
-    await expect(resolveLocal()("both.test", AbortSignal.abort())).rejects.toThrow();
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 });
 

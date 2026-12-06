@@ -476,6 +476,7 @@ SDA-B08 must keep this in mind before it removes the Flask host.
   A quoted value can hold `>`, and the value can be without quotes.
   Text inside the value of one attribute is not a second attribute.
   The API skips comments and the content of `script`, `style`, `textarea` and `title` elements.
+  It does not skip a comment or an element that does not close.
   Flask uses regular expressions, which can take `data-content` for `content`.
 - The API refuses some addresses that Flask allows.
   Examples are `100.64.0.0/10`, `192.88.99.0/24` and IPv6 addresses outside `2000::/3`, such as `fec0::/10`.
@@ -486,7 +487,8 @@ SDA-B08 must keep this in mind before it removes the Flask host.
 - A redirect to a private address on the fifth request is `502` with `too many redirects`.
   Flask answers `400`, because it checks the address before it counts the request.
 - A host that does not resolve is `400` with `url points to a disallowed destination`, as on Flask.
-- A DNS server that fails or does not answer, with no address from the other query, gives `502` with `failed to fetch url`.
+- A DNS server that fails or does not answer gives `502` with `failed to fetch url`.
+  This applies only when the other query gives no address.
   A malformed host name, such as `a..b.example`, gives `400`.
   Flask gives `400` with `url points to a disallowed destination`.
 

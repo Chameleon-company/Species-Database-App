@@ -69,13 +69,7 @@ class DisallowedAddress extends Error {}
 /** The A and AAAA queries of a `dns.Resolver`, and its `cancel`. */
 export type DnsQueries = Pick<Resolver, "resolve4" | "resolve6" | "cancel">;
 
-const SERVER_FAILURES = new Set([
-  "ETIMEOUT",
-  "ESERVFAIL",
-  "ECONNREFUSED",
-  "EREFUSED",
-  "ECANCELLED",
-]);
+const NO_ADDRESS = new Set(["ENOTFOUND", "ENODATA", "EBADNAME"]);
 
 type Answer = { addresses: LookupAddress[]; failed: boolean };
 
@@ -84,7 +78,7 @@ const query = (queries: DnsQueries, family: 4 | 6, host: string) =>
     const answer = (error: NodeJS.ErrnoException | null, addresses: string[]) =>
       resolve(
         error
-          ? { addresses: [], failed: SERVER_FAILURES.has(error.code ?? "") }
+          ? { addresses: [], failed: !NO_ADDRESS.has(error.code ?? "") }
           : { addresses: addresses.map((address) => ({ address, family })), failed: false },
       );
     if (family === 4) queries.resolve4(host, answer);
@@ -93,17 +87,19 @@ const query = (queries: DnsQueries, family: 4 | 6, host: string) =>
 
 /**
  * A `Resolve` over the A and AAAA queries of `queries`. Returns the addresses of each family that
- * answered. With no address, rejects with `DnsFailure` when a query got a server failure, timeout
- * or cancel, else with a plain `Error`. Calls `queries.cancel()` when `signal` aborts.
+ * answered. With no address, rejects with a plain `Error` when each query gave ENOTFOUND, ENODATA,
+ * EBADNAME or no record, else with `DnsFailure`. Rejects with `DnsFailure` when `signal` has
+ * aborted. Calls `queries.cancel()` when `signal` aborts, so `queries` must serve this call only.
  */
 export const resolveWith =
   (queries: DnsQueries): Resolve =>
   async (host, signal) => {
-    signal?.throwIfAborted();
+    if (signal?.aborted) throw new DnsFailure(`${host}: aborted`);
     const cancel = () => queries.cancel();
     signal?.addEventListener("abort", cancel, { once: true });
-    const answers = await Promise.all([query(queries, 4, host), query(queries, 6, host)]);
-    signal?.removeEventListener("abort", cancel);
+    const answers = await Promise.all([query(queries, 4, host), query(queries, 6, host)]).finally(
+      () => signal?.removeEventListener("abort", cancel),
+    );
     const addresses = answers.flatMap((answer) => answer.addresses);
     if (addresses.length > 0) return addresses;
     if (answers.some((answer) => answer.failed)) throw new DnsFailure(`${host}: DNS failed`);
@@ -201,15 +197,24 @@ function readAttributes(html: string, start: number) {
   return { attributes, end: -1 };
 }
 
-/** The index after the end of the comment or the raw text element at `match`, or -1. */
+const COMMENT_END = /--!?>/g;
+
+/**
+ * The index after the comment or raw text element at `match`, or -1 when it does not close. A raw
+ * text element closes at `</name` followed by a space, `/` or `>`.
+ */
 function skip(html: string, match: RegExpExecArray) {
   if (match[0] === "<!--") {
-    const close = html.indexOf("-->", match.index + 4);
-    return close === -1 ? -1 : close + 3;
+    const at = match.index + 4;
+    if (html[at] === ">") return at + 1;
+    if (html.startsWith("->", at)) return at + 2;
+    COMMENT_END.lastIndex = at;
+    const close = COMMENT_END.exec(html);
+    return close ? close.index + close[0].length : -1;
   }
   const { end } = readAttributes(html, match.index + match[0].length);
   if (end === -1) return -1;
-  const closing = new RegExp(`</${match[1]}`, "gi");
+  const closing = new RegExp(`</${match[1]}(?=[ \\t\\n\\r\\f/>])`, "gi");
   closing.lastIndex = end + 1;
   const close = closing.exec(html);
   return close ? close.index : -1;
@@ -217,16 +222,19 @@ function skip(html: string, match: RegExpExecArray) {
 
 /**
  * The attributes of each `<meta>` tag of `html`, in O(n) time. Skips comments and the content of
- * `script`, `style`, `textarea` and `title` elements.
+ * `script`, `style`, `textarea` and `title` elements. A comment or element that does not close is
+ * not skipped.
  */
 function metaTags(html: string) {
   const tags: Map<string, string>[] = [];
+  const unclosed = new Set<string>();
   const opening = /<!--|<(meta|script|style|textarea|title)(?=[ \t\n\r\f/>])/gi;
   for (let match = opening.exec(html); match; match = opening.exec(html)) {
-    if (match[1]?.toLowerCase() !== "meta") {
-      const next = skip(html, match);
-      if (next === -1) break;
-      opening.lastIndex = next;
+    const name = match[1]?.toLowerCase() ?? "<!--";
+    if (name !== "meta") {
+      const next = unclosed.has(name) ? -1 : skip(html, match);
+      if (next === -1) unclosed.add(name);
+      else opening.lastIndex = next;
       continue;
     }
     const { attributes, end } = readAttributes(html, match.index + match[0].length);
