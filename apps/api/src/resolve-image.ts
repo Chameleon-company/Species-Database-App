@@ -321,20 +321,16 @@ function trimControls(text: string) {
 /**
  * The decoded and trimmed `content` of the first meta tag for the first key of `IMAGE_KEYS`, or
  * `null`. Skips a tag whose `content` is blank after decoding. A tag has a key when the key is one
- * of the whitespace-separated words of its decoded `property` or `name`. Attribute names and keys match without case. Values may be quoted or
- * not. Runs in O(n) time.
+ * of the whitespace-separated words of its decoded `property`, or is its whole decoded `name`.
+ * Attribute names and keys match without case. Values may be quoted or not. Runs in O(n) time.
  */
 export function extractPageImage(html: string): string | null {
   const links = metaTags(html).flatMap((tag) => {
     const link = trimControls(decodeEntities(tag.get("content") ?? ""));
     if (!link) return [];
-    const keys = [tag.get("property"), tag.get("name")].flatMap((key) =>
-      key === undefined
-        ? []
-        : decodeEntities(key)
-            .toLowerCase()
-            .split(/[ \t\n\r\f]+/),
-    );
+    const property = decodeEntities(tag.get("property") ?? "").toLowerCase();
+    const name = decodeEntities(tag.get("name") ?? "").toLowerCase();
+    const keys = [...property.split(/[ \t\n\r\f]+/), name];
     return [{ keys, link }];
   });
   for (const key of IMAGE_KEYS) {

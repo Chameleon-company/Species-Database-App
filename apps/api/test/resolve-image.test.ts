@@ -277,16 +277,26 @@ describe("extractPageImage", () => {
     ['<meta property="og&#58;image" content="/k16.jpg">', "/k16.jpg"],
     ['<meta property="og:image" content="&#1;/k17.jpg">', "/k17.jpg"],
     ['<meta name="twitter&#x3a;image" content="/k18.jpg">', "/k18.jpg"],
+    ['<meta property="OG&#58;IMAGE" content="/k19.jpg">', "/k19.jpg"],
+    [
+      '<meta property="og&#58;title" content="/no.jpg"><meta name="og&#58;image" content="/k20.jpg">',
+      "/k20.jpg",
+    ],
     ['<meta property="og:title og:image" content="/k21.jpg">', "/k21.jpg"],
     ['<meta property=" og:image\t" content="/k22.jpg">', "/k22.jpg"],
     [
       '<meta property="og:imagery" content="/no.jpg"><meta property="x og:image" content="/k23.jpg">',
       "/k23.jpg",
     ],
-    ['<meta property="OG&#58;IMAGE" content="/k19.jpg">', "/k19.jpg"],
     [
-      '<meta property="og&#58;title" content="/no.jpg"><meta name="og&#58;image" content="/k20.jpg">',
-      "/k20.jpg",
+      '<meta name="twitter:title og:image" content="/no.jpg"><meta name="twitter:image" content="/k24.jpg">',
+      "/k24.jpg",
+    ],
+    ['<meta property="og:title&#32;og:image" content="/k25.jpg">', "/k25.jpg"],
+    ['<meta property="og:title" name="og:image" content="/k26.jpg">', "/k26.jpg"],
+    [
+      '<meta property=" " content="/no.jpg"><meta property="og:image" content="/k27.jpg">',
+      "/k27.jpg",
     ],
   ])("finds the image in %s", (html, image) => {
     expect(extractPageImage(html)).toBe(image);

@@ -413,7 +413,9 @@ For a page, it returns the first image link that it finds for these keys, in thi
 5. `twitter:image`
 
 A meta tag can give the key in its `property` or its `name` attribute.
-The attribute can hold several keys, separated by spaces.
+A `property` can hold several keys, separated by whitespace after decoding, as RDFa allows.
+A `name` holds one key, as in HTML.
+metascraper matches each attribute as one key.
 The API skips a tag whose `content` is blank after decoding.
 The key order follows the meta keys of `metascraper-image`.
 The API does not read JSON-LD or `<img>` tags, as metascraper does after the meta keys.
@@ -505,7 +507,7 @@ SDA-B08 must keep this in mind before it removes the Flask host.
   Flask reads only `og:image` from `property` and `twitter:image` from `name`.
   The API decodes character references in `property` and `name` before it matches a key.
   It decodes the same references as in the link, and not `&colon;` or other named references.
-  It matches each whitespace-separated word, as RDFa allows several keys in one `property`.
+  It matches each whitespace-separated word of `property`, as RDFa allows several keys there.
   Flask matches a key without case, but does not decode references or split words.
   For example, Flask finds no image on a page that has only `<meta name="og:image">`.
 - The API refuses some addresses that Flask allows.
