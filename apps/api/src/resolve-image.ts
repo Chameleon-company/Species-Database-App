@@ -58,37 +58,58 @@ export function isPublicAddress(address: string): boolean {
 /** Every address of `host`, as `dns.lookup` with `all: true` gives them. */
 export type Resolve = (host: string) => Promise<LookupAddress[]>;
 
-const DNS_TIMEOUT_MS = 2000;
-const DNS_TRIES = 2;
-const resolver = new Resolver({ timeout: DNS_TIMEOUT_MS, tries: DNS_TRIES });
+/** A DNS query that failed for a reason other than "no such name" or "no data". */
+export class DnsFailure extends Error {}
 
-const query = (family: 4 | 6, host: string) =>
-  new Promise<LookupAddress[]>((resolve) => {
-    const answer = (error: Error | null, addresses: string[]) =>
-      resolve(error ? [] : addresses.map((address) => ({ address, family })));
-    if (family === 4) resolver.resolve4(host, answer);
-    else resolver.resolve6(host, answer);
+class DisallowedAddress extends Error {}
+
+/** The A and AAAA queries of a `dns.Resolver`. */
+export type DnsQueries = Pick<Resolver, "resolve4" | "resolve6">;
+
+const NO_ADDRESS = new Set(["ENOTFOUND", "ENODATA"]);
+
+const query = (queries: DnsQueries, family: 4 | 6, host: string) =>
+  new Promise<LookupAddress[]>((resolve, reject) => {
+    const answer = (error: NodeJS.ErrnoException | null, addresses: string[]) => {
+      if (!error) resolve(addresses.map((address) => ({ address, family })));
+      else if (NO_ADDRESS.has(error.code ?? "")) resolve([]);
+      else reject(new DnsFailure(`${host}: ${error.code}`));
+    };
+    if (family === 4) queries.resolve4(host, answer);
+    else queries.resolve6(host, answer);
   });
 
 /**
- * The A and AAAA addresses of `host` from DNS, outside the libuv thread pool. Each query stops
- * after 2 tries of 2 seconds per name server. Rejects when `host` has no address.
+ * A `Resolve` over the A and AAAA queries of `queries`. Rejects with `DnsFailure` when either query
+ * fails, and with a plain `Error` when `host` has no address.
  */
-const systemResolve: Resolve = async (host) => {
-  const addresses = (await Promise.all([query(4, host), query(6, host)])).flat();
-  if (addresses.length === 0) throw new Error(`${host} has no address`);
-  return addresses;
-};
+export const resolveWith =
+  (queries: DnsQueries): Resolve =>
+  async (host) => {
+    const addresses = (
+      await Promise.all([query(queries, 4, host), query(queries, 6, host)])
+    ).flat();
+    if (addresses.length === 0) throw new Error(`${host} has no address`);
+    return addresses;
+  };
 
-class DisallowedAddress extends Error {}
+const DNS_TIMEOUT_MS = 2000;
+const DNS_TRIES = 2;
+
+/**
+ * `resolveWith` over a new `dns.Resolver` with the name servers of the system at the time of the
+ * call. Queries run outside the libuv thread pool, and do not read `/etc/hosts`.
+ */
+const systemResolve: Resolve = (host) =>
+  resolveWith(new Resolver({ timeout: DNS_TIMEOUT_MS, tries: DNS_TRIES }))(host);
 
 /** `work`, or a rejection with the reason of `signal` once it aborts. */
 const until = <T>(signal: AbortSignal, work: Promise<T>) =>
   new Promise<T>((resolve, reject) => {
-    signal.throwIfAborted();
     const abort = () => reject(signal.reason as Error);
-    signal.addEventListener("abort", abort, { once: true });
     work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
   });
 
 const FAMILIES: Record<string, number> = { IPv4: 4, IPv6: 6 };
@@ -158,7 +179,7 @@ function readAttributes(html: string, start: number) {
 /** The attributes of each `<meta>` tag of `html`, in O(n) time. */
 function metaTags(html: string) {
   const tags: Map<string, string>[] = [];
-  const opening = /<meta(?=[\s/>])/gi;
+  const opening = /<meta(?=[ \t\n\r\f/>])/gi;
   for (let match = opening.exec(html); match; match = opening.exec(html)) {
     const { attributes, end } = readAttributes(html, match.index + "<meta".length);
     if (end === -1) break;
@@ -168,7 +189,17 @@ function metaTags(html: string) {
   return tags;
 }
 
-const NAMED_ENTITIES: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  AMP: "&",
+  quot: '"',
+  QUOT: '"',
+  apos: "'",
+  lt: "<",
+  LT: "<",
+  gt: ">",
+  GT: ">",
+};
 
 const REPLACEMENT = "\ufffd";
 
@@ -178,18 +209,18 @@ const decodeCodePoint = (codePoint: number) =>
     : String.fromCodePoint(codePoint);
 
 /**
- * `text` with the five XML entities and decimal and hex character references decoded. A reference
- * to 0, to a surrogate or past U+10FFFF becomes U+FFFD.
+ * `text` with the five XML entities, their HTML upper-case forms, and decimal and hex character
+ * references decoded. A reference to 0, to a surrogate or past U+10FFFF becomes U+FFFD.
  */
 const decodeEntities = (text: string) =>
   text.replace(
-    /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(amp|quot|apos|lt|gt));/gi,
+    /&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(amp|AMP|quot|QUOT|apos|lt|LT|gt|GT));/g,
     (_, decimal?: string, hex?: string, name?: string) =>
       decimal
         ? decodeCodePoint(Number(decimal))
         : hex
           ? decodeCodePoint(parseInt(hex, 16))
-          : NAMED_ENTITIES[(name ?? "").toLowerCase()],
+          : NAMED_ENTITIES[name ?? ""],
   );
 
 /**
@@ -242,7 +273,10 @@ export function createImageResolver({
   async function publicAddresses(host: string) {
     const family = isIP(host);
     if (family) return isPublic(host) ? [{ address: host, family }] : null;
-    const addresses = await resolve(host).catch(() => []);
+    const addresses = await resolve(host).catch((error: unknown) => {
+      if (error instanceof DnsFailure) throw error;
+      return [];
+    });
     return addresses.length > 0 && addresses.every(({ address }) => isPublic(address))
       ? addresses
       : null;

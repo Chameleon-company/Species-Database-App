@@ -408,8 +408,11 @@ For a page, it returns the og:image of the page, or else the twitter:image.
 
 `apps/api/src/resolve-image.ts` holds the image check.
 It asks DNS directly for the A and AAAA addresses of a host.
-That lookup does not use the libuv thread pool, and it stops after 2 tries of 2 seconds.
-It does not read `/etc/hosts`.
+Each lookup reads the name servers of the system again.
+The lookup does not use the libuv thread pool.
+Each query stops after 2 tries of 2 seconds for each name server.
+The 6 second request limit stops a call that waits longer.
+The lookup does not read `/etc/hosts`.
 It fetches only http and https URLs.
 It fetches only from a host whose every address is public.
 The socket connects to the same addresses that the check passed.
@@ -431,6 +434,7 @@ That limit covers the response body and the check of the page image.
 One call makes up to 5 requests, and can thus take up to 30 seconds.
 The route has no limit on calls at the same time, as on Flask.
 Only an admin can call it.
+`apps/api/test/read-routes.test.ts` checks that the route answers `401` without an admin session.
 On a stop signal, `server.ts` waits 10 seconds for open requests.
 A call that is still open then gets a closed connection, not a `502`.
 
@@ -443,6 +447,9 @@ The legacy field app links to `/privacy` on the Flask host.
 The links are fixed in `apps/field-legacy/login.html` and `apps/field-legacy/login_tetum.html`.
 They do not use the API address in `scripts/config.js`.
 SDA-B07 must change these two links when it moves the API address.
+`apps/android/capacitor.config.ts` builds the Android app from `apps/field-legacy`.
+An Android build that a user installed keeps the Flask link until the user installs a new build.
+SDA-B08 must keep this in mind before it removes the Flask host.
 
 ### Differences from Flask
 
@@ -459,6 +466,7 @@ SDA-B07 must change these two links when it moves the API address.
 - The API drops a user name and password from the URL.
   Flask sends them to the host.
 - The API decodes the five XML entities, such as `&amp;`, and numeric references in the page image link.
+  It also decodes the HTML upper-case forms `&AMP;`, `&QUOT;`, `&LT;` and `&GT;`.
   It does not decode other named references, such as `&nbsp;`.
   Flask returns the link as the page has it.
 - The API reads the attributes of a meta tag as HTML does.
@@ -474,6 +482,8 @@ SDA-B07 must change these two links when it moves the API address.
 - A redirect to a private address on the fifth request is `502` with `too many redirects`.
   Flask answers `400`, because it checks the address before it counts the request.
 - A host that does not resolve is `400` with `url points to a disallowed destination`, as on Flask.
+- A DNS server that fails or does not answer gives `502` with `failed to fetch url`.
+  Flask gives `400` with `url points to a disallowed destination`.
 
 ## Recent additions
 

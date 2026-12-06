@@ -6,6 +6,9 @@ import {
   createImageResolver,
   extractPageImage,
   isPublicAddress,
+  DnsFailure,
+  resolveWith,
+  type DnsQueries,
   type Resolve,
 } from "../src/resolve-image.ts";
 import { createLocalDb } from "./local-db.ts";
@@ -94,6 +97,23 @@ describe("extractPageImage", () => {
       '<meta name="twitter:image" content="/t.jpg"><meta property="og:image" content="/o.jpg">',
       "/o.jpg",
     ],
+    [
+      `<meta name="description" content="<meta property='og:image' content='/evil.jpg'>"><meta property="og:image" content="/p.jpg">`,
+      "/p.jpg",
+    ],
+    ['<meta\n\tproperty="og:image"\r\n content="/q.jpg"\f>', "/q.jpg"],
+    ['<meta property="og:image"content="/r.jpg">', "/r.jpg"],
+    ['<meta property\n=\t"og:image" content\r=\f"/r2.jpg">', "/r2.jpg"],
+    ['<meta itemprop property="og:image" hidden content="/s.jpg">', "/s.jpg"],
+    ['<meta property="og:image" content="/t&#0000047;u&#X41;.jpg">', "/t/uA.jpg"],
+    [
+      '<meta property="og:image" content="/v&#x10FFFF;&#xD7FF;&#xE000;&#x80;.jpg">',
+      "/v\u{10ffff}\ud7ff\ue000\u0080.jpg",
+    ],
+    [
+      '<meta property="og:image" content="/w&#x110000;&#xDFFF;&APOS;.jpg">',
+      "/w\ufffd\ufffd&APOS;.jpg",
+    ],
   ])("finds the image in %s", (html, image) => {
     expect(extractPageImage(html)).toBe(image);
   });
@@ -108,7 +128,10 @@ describe("extractPageImage", () => {
     `<meta ${megabyteOf(' content="')}>`,
     `<meta ${megabyteOf(" content=content=")}>`,
     megabyteOf("<meta> "),
-  ])("reads a hostile page of 1 MB in under a second (%#)", (page) => {
+    megabyteOf("<meta a='"),
+    `<meta ${megabyteOf(" a=b")}>`,
+    `<meta property="og:image" content="${megabyteOf("&#x41;&amp;")}">`,
+  ])("reads a hostile page of 1 MB in under 2 seconds (%#)", (page) => {
     const started = performance.now();
     extractPageImage(page);
     expect(performance.now() - started).toBeLessThan(2000);
@@ -119,8 +142,13 @@ describe("extractPageImage", () => {
     expect(extractPageImage(`<meta property="og:image" content="${image}">`)).toBe(image);
   });
 
-  it("finds nothing in a page without the tags", () => {
-    expect(extractPageImage('<img src="/a.jpg">')).toBeNull();
+  it.each([
+    '<img src="/a.jpg">',
+    `<meta property="og:image" content="/a.jpg><meta property='og:image' content='/b.jpg'>`,
+    '<meta property="og:image" content="/a.jpg"',
+    '<meta\u00a0 property="og:image" content="/a.jpg">',
+  ])("finds nothing in %s", (html) => {
+    expect(extractPageImage(html)).toBeNull();
   });
 });
 
@@ -320,6 +348,23 @@ describe("createImageResolver", () => {
     });
   });
 
+  it("answers 502 when DNS fails for the link or for the page image", async () => {
+    const from = await serve(html('<meta property="og:image" content="http://down.test/a.jpg">'));
+    const withDnsDown = createImageResolver({
+      resolve: async (host) => {
+        if (host === "down.test") throw new DnsFailure("down.test: ESERVFAIL");
+        return fakeResolve(host);
+      },
+      isPublic: (address) => address === SITE || isPublicAddress(address),
+    });
+    for (const url of ["http://down.test/", `http://site.test:${from}/`]) {
+      expect(await withDnsDown(url)).toEqual({
+        status: 502,
+        body: { error: "failed to fetch url" },
+      });
+    }
+  });
+
   it("answers 502 with no error detail when the address check throws", async () => {
     const throwing = createImageResolver({
       resolve: fakeResolve,
@@ -480,18 +525,74 @@ describe("createImageResolver", () => {
   });
 });
 
-describe("createImageResolver with the system resolver", () => {
-  const resolveWithDns = createImageResolver({ timeoutMs: 2000 });
+describe("resolveWith", () => {
+  type Answer = [string | null, string[]];
+  const queries = (v4: Answer, v6: Answer) =>
+    ({
+      resolve4: (_: string, done: (error: unknown, addresses: string[]) => void) =>
+        done(v4[0] ? Object.assign(new Error(v4[0]), { code: v4[0] }) : null, v4[1]),
+      resolve6: (_: string, done: (error: unknown, addresses: string[]) => void) =>
+        done(v6[0] ? Object.assign(new Error(v6[0]), { code: v6[0] }) : null, v6[1]),
+    }) as unknown as DnsQueries;
 
-  it.each(["http://127.0.0.1:9/", "http://name-that-does-not-exist.invalid/"])(
-    "refuses %s",
-    async (url) => {
-      expect(await resolveWithDns(url)).toEqual({
-        status: 400,
-        body: { error: "url points to a disallowed destination" },
-      });
+  it("merges the A and AAAA answers with their families", async () => {
+    const resolve = resolveWith(queries([null, ["192.0.2.1"]], [null, ["2001:db8::1"]]));
+    expect(await resolve("a.test")).toEqual([
+      { address: "192.0.2.1", family: 4 },
+      { address: "2001:db8::1", family: 6 },
+    ]);
+  });
+
+  it.each([
+    [[null, ["192.0.2.1"]], ["ENODATA", []], [{ address: "192.0.2.1", family: 4 }]],
+    [["ENODATA", []], [null, ["2001:db8::1"]], [{ address: "2001:db8::1", family: 6 }]],
+  ] as [Answer, Answer, unknown][])(
+    "returns one family when the other has no data (%#)",
+    async (v4, v6, expected) => {
+      expect(await resolveWith(queries(v4, v6))("a.test")).toEqual(expected);
     },
   );
+
+  it.each([
+    [
+      ["ENOTFOUND", []],
+      ["ENOTFOUND", []],
+    ],
+    [
+      ["ENODATA", []],
+      [null, []],
+    ],
+  ] as [Answer, Answer][])("rejects a host with no address (%#)", async (v4, v6) => {
+    const error = await resolveWith(queries(v4, v6))("a.test").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(DnsFailure);
+  });
+
+  it.each([
+    [
+      ["ETIMEOUT", []],
+      [null, ["2001:db8::1"]],
+    ],
+    [
+      [null, ["192.0.2.1"]],
+      ["ESERVFAIL", []],
+    ],
+    [
+      ["ECONNREFUSED", []],
+      ["ECONNREFUSED", []],
+    ],
+  ] as [Answer, Answer][])("rejects with DnsFailure when a query fails (%#)", async (v4, v6) => {
+    await expect(resolveWith(queries(v4, v6))("a.test")).rejects.toBeInstanceOf(DnsFailure);
+  });
+});
+
+describe("createImageResolver with the system resolver", () => {
+  it("refuses an IP address without DNS", async () => {
+    expect(await createImageResolver({ timeoutMs: 2000 })("http://127.0.0.1:9/")).toEqual({
+      status: 400,
+      body: { error: "url points to a disallowed destination" },
+    });
+  });
 });
 
 describe("GET /api/resolve-image", () => {
