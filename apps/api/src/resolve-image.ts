@@ -321,8 +321,8 @@ function trimControls(text: string) {
 /**
  * The decoded and trimmed `content` of the first meta tag for the first key of `IMAGE_KEYS`, or
  * `null`. Skips a tag whose `content` is blank after decoding. A tag has a key in its decoded
- * `property` or `name`. Attribute names and keys match without case. Values may be quoted or not. Runs
- * in O(n) time.
+ * `property` or `name`. Attribute names and keys match without case. Values may be quoted or
+ * not. Runs in O(n) time.
  */
 export function extractPageImage(html: string): string | null {
   const links = metaTags(html).flatMap((tag) => {
@@ -421,7 +421,7 @@ export function createImageResolver({
       response.destroy();
       return failure(502, "failed to fetch url");
     }
-    if ((response.headers["content-type"] ?? "").startsWith("image/")) {
+    if ((response.headers["content-type"] ?? "").trimStart().toLowerCase().startsWith("image/")) {
       response.destroy();
       return { status: 200, body: { resolved_url: url.href } };
     }

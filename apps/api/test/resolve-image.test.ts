@@ -276,6 +276,12 @@ describe("extractPageImage", () => {
     ],
     ['<meta property="og&#58;image" content="/k16.jpg">', "/k16.jpg"],
     ['<meta property="og:image" content="&#1;/k17.jpg">', "/k17.jpg"],
+    ['<meta name="twitter&#x3a;image" content="/k18.jpg">', "/k18.jpg"],
+    ['<meta property="OG&#58;IMAGE" content="/k19.jpg">', "/k19.jpg"],
+    [
+      '<meta property="og&#58;title" content="/no.jpg"><meta name="og&#58;image" content="/k20.jpg">',
+      "/k20.jpg",
+    ],
   ])("finds the image in %s", (html, image) => {
     expect(extractPageImage(html)).toBe(image);
   });
@@ -506,6 +512,20 @@ describe("createImageResolver", () => {
       body: { error: "failed to fetch url" },
     });
   });
+
+  it.each(["Image/JPEG", " image/png; charset=binary"])(
+    "answers the link for a response with Content-Type %s",
+    async (type) => {
+      const from = await serve((_, res) => {
+        res.writeHead(200, { "Content-Type": type });
+        res.end();
+      });
+      expect(await resolveImage(`http://site.test:${from}/a.jpg`)).toEqual({
+        status: 200,
+        body: { resolved_url: `http://site.test:${from}/a.jpg` },
+      });
+    },
+  );
 
   it("drops a user name and password from the URL", async () => {
     let authorization: string | undefined = "not seen";

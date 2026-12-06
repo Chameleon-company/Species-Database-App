@@ -473,6 +473,8 @@ SDA-B08 must keep this in mind before it removes the Flask host.
   The Flask regular expressions can run for minutes on a hostile page.
 - A failed request is `502` with `failed to fetch url`.
   Flask adds the exception text.
+- The API reads the media type of the response without case, as RFC 9110 says.
+  Flask takes a response as an image only when its `Content-Type` starts with `image/` in lower case.
 - A response with a status of 400 or more is `502` with `failed to fetch url`.
   Flask uses the error page, and can return the image of that page.
 - The API drops a user name and password from the URL.
@@ -484,6 +486,9 @@ SDA-B08 must keep this in mind before it removes the Flask host.
   It decodes a named reference without a `;`, such as `&amp`, only when no `=`, letter or digit follows.
   A reference from `&#128;` to `&#159;` stays a control character, and does not map to windows-1252.
   Flask returns the link as the page has it.
+- The API trims the controls and spaces from U+0000 to U+0020 at both ends of the link.
+  It skips a link that is blank after it decodes and trims it.
+  Flask returns the link as the page has it, also when it is blank.
 - The API reads the attributes of a meta tag as HTML does.
   A quoted value can hold `>`, and the value can be without quotes.
   Text inside the value of one attribute is not a second attribute.
@@ -497,6 +502,8 @@ SDA-B08 must keep this in mind before it removes the Flask host.
   Flask uses regular expressions, which can take `data-content` for `content`.
 - The API reads more image keys, and reads each key from `property` or `name`.
   Flask reads only `og:image` from `property` and `twitter:image` from `name`.
+  The API decodes character references in `property` and `name` before it matches a key.
+  Flask matches the key text as the page has it.
   For example, Flask finds no image on a page that has only `<meta name="og:image">`.
 - The API refuses some addresses that Flask allows.
   Examples are `100.64.0.0/10`, `192.88.99.0/24` and IPv6 addresses outside `2000::/3`, such as `fec0::/10`.
