@@ -19,7 +19,8 @@ const [FIRST, SECOND] = PHOTO_RETRY_DELAYS_MS as [number, number];
 const server = (routes: Record<string, () => Response>) => {
   const requests: string[] = [];
   const fetchFn = async (url: string) => {
-    const key = url.startsWith(API) ? new URL(url).pathname : url;
+    const { origin, pathname } = new URL(url);
+    const key = origin === API ? pathname : url;
     requests.push(key);
     const route = routes[key];
     if (!route) throw new TypeError(`no answer from ${key}`);
