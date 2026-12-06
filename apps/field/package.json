@@ -20,6 +20,7 @@
     "@preact/preset-vite": "2.10.6",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "catalog:",
+    "fake-indexeddb": "^6.2.8",
     "preact-render-to-string": "6.8.3",
     "tailwindcss": "^4.3.5",
     "typescript": "catalog:",
