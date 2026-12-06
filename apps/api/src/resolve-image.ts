@@ -283,17 +283,19 @@ const decodeCodePoint = (codePoint: number) =>
 
 /**
  * `text` with the five XML entities, their HTML upper-case forms, and decimal and hex character
- * references decoded. A reference to 0, to a surrogate or past U+10FFFF becomes U+FFFD.
+ * references decoded, as in an HTML attribute value. A numeric reference may omit `;`. A named
+ * reference other than `apos` may omit `;` when no `=` or letter or digit follows. A reference to
+ * 0, to a surrogate or past U+10FFFF becomes U+FFFD.
  */
 const decodeEntities = (text: string) =>
   text.replace(
-    /&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(amp|AMP|quot|QUOT|apos|lt|LT|gt|GT));/g,
-    (_, decimal?: string, hex?: string, name?: string) =>
+    /&(?:#(\d+);?|#[xX]([0-9a-fA-F]+);?|(amp|AMP|quot|QUOT|apos|lt|LT|gt|GT);|(amp|AMP|quot|QUOT|lt|LT|gt|GT)(?![=a-zA-Z0-9]))/g,
+    (_, decimal?: string, hex?: string, name?: string, legacy?: string) =>
       decimal
         ? decodeCodePoint(Number(decimal))
         : hex
           ? decodeCodePoint(parseInt(hex, 16))
-          : NAMED_ENTITIES[name ?? ""],
+          : NAMED_ENTITIES[name ?? legacy ?? ""],
   );
 
 const IMAGE_KEYS = [
@@ -305,17 +307,17 @@ const IMAGE_KEYS = [
 ];
 
 /**
- * The `content` of the first meta tag for the first key of `IMAGE_KEYS` that a tag has, with
- * character references decoded, or `null`. A tag has a key in its `property` or its `name`.
+ * The trimmed `content` of the first meta tag for the first key of `IMAGE_KEYS` that a tag has,
+ * with character references decoded, or `null`. Skips a tag whose `content` is blank. A tag has a key in its `property` or its `name`.
  * Attribute names and keys match without case. Values may be quoted or not. Runs in O(n) time.
  */
 export function extractPageImage(html: string): string | null {
-  const tags = metaTags(html).filter((tag) => tag.get("content"));
+  const tags = metaTags(html).filter((tag) => tag.get("content")?.trim());
   for (const key of IMAGE_KEYS) {
     const tag = tags.find(
       (tag) => tag.get("property")?.toLowerCase() === key || tag.get("name")?.toLowerCase() === key,
     );
-    if (tag) return decodeEntities(tag.get("content") ?? "");
+    if (tag) return decodeEntities(tag.get("content")?.trim() ?? "");
   }
   return null;
 }

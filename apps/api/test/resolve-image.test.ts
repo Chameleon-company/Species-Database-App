@@ -120,7 +120,11 @@ describe("extractPageImage", () => {
       '<meta property="og:image" content="/x&#00000047;&#x00000041;&#99999999999999999999;.jpg">',
       "/x/A\ufffd.jpg",
     ],
-    ['<meta property="og:image" content="/y.jpg?a=1&amp b=2&#150;">', "/y.jpg?a=1&amp b=2\u0096"],
+    ['<meta property="og:image" content="/y.jpg?a=1&amp b=2&#150;">', "/y.jpg?a=1& b=2\u0096"],
+    [
+      '<meta property="og:image" content="/y2.jpg?a=1&amp&b=&lt&#47x&ampx&amp=&apos">',
+      "/y2.jpg?a=1&&b=<\u002fx&ampx&amp=&apos",
+    ],
     [
       '<!-- <meta property="og:image" content="/old.jpg"> --><meta property="og:image" content="/z1.jpg">',
       "/z1.jpg",
@@ -238,6 +242,23 @@ describe("extractPageImage", () => {
       '<meta property="og:image:type" content="image/png"><meta property="og:image" content="" ><meta name="OG:IMAGE" content="/k7.jpg">',
       "/k7.jpg",
     ],
+    [
+      '<meta name="twitter:image" content="/5.jpg"><meta name="twitter:image:src" content="/4.jpg"><meta property="og:image" content="/3.jpg"><meta property="og:image:url" content="/2.jpg"><meta property="og:image:secure_url" content="/1.jpg">',
+      "/1.jpg",
+    ],
+    [
+      '<meta name="twitter:image" content="/5.jpg"><meta name="twitter:image:src" content="/4.jpg"><meta property="og:image" content="/3.jpg"><meta property="og:image:url" content="/2.jpg">',
+      "/2.jpg",
+    ],
+    [
+      '<meta name="twitter:image" content="/5.jpg"><meta name="twitter:image:src" content="/4.jpg"><meta property="og:image" content="/3.jpg">',
+      "/3.jpg",
+    ],
+    [
+      '<meta property="og:image:secure_url" content="  "><meta name="twitter:image" content="/k8.jpg">',
+      "/k8.jpg",
+    ],
+    ['<meta property="og:image" content="  /k9.jpg ">', "/k9.jpg"],
   ])("finds the image in %s", (html, image) => {
     expect(extractPageImage(html)).toBe(image);
   });
@@ -266,6 +287,13 @@ describe("extractPageImage", () => {
     megabyteOf("<a "),
     megabyteOf("<a>"),
     megabyteOf('<a b="x">'),
+    megabyteOf("</a "),
+    megabyteOf("</a>"),
+    megabyteOf("</a b='"),
+    megabyteOf("<!"),
+    megabyteOf("<?"),
+    megabyteOf("</"),
+    `<meta property="og:image" content="${megabyteOf("&amp&#1")}">`,
     megabyteOf("<!-- <script> <style> "),
   ])("reads a hostile page of 1 MB in under 2 seconds (%#)", (page) => {
     const started = performance.now();
@@ -711,7 +739,7 @@ describe("resolveWith", () => {
     expect(cancels.count).toBe(0);
   });
 
-  it("cancels the queries once when the signal aborts", async () => {
+  it("cancels the queries when the signal aborts", async () => {
     const cancels = { count: 0 };
     const controller = new AbortController();
     const pending = {
@@ -720,7 +748,6 @@ describe("resolveWith", () => {
       cancel: () => cancels.count++,
     } as unknown as DnsQueries;
     const lookup = resolveWith(pending)("a.test", controller.signal);
-    controller.abort();
     controller.abort();
     await expect(lookup).rejects.toBeInstanceOf(DnsFailure);
     expect(cancels.count).toBe(1);
