@@ -15,7 +15,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const BASE_URL = process.env.CONTRACT_BASE_URL?.replace(/\/+$/, "");
 if (!BASE_URL) {
-  throw new Error("Set CONTRACT_BASE_URL, for example http://localhost:5000 (Flask) or http://localhost:3000 (Hono).");
+  throw new Error(
+    "Set CONTRACT_BASE_URL, for example http://localhost:5000 (Flask) or http://localhost:3000 (Hono).",
+  );
 }
 
 const IS_LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(BASE_URL).hostname);
@@ -64,7 +66,11 @@ const ADMIN_ROUTES: [method: string, path: string, body?: unknown][] = [
   ["POST", "/upload-species"],
   ["POST", "/audit-species"],
   ["GET", "/upload-media"],
-  ["POST", "/upload-media", { species_id: 1, media_type: "image", download_link: "https://example.com/a.jpg" }],
+  [
+    "POST",
+    "/upload-media",
+    { species_id: 1, media_type: "image", download_link: "https://example.com/a.jpg" },
+  ],
   ["POST", "/upload-media/file"],
   ["PUT", "/upload-media/1", { alt_text: "Changed" }],
   ["DELETE", "/upload-media/1"],
@@ -80,7 +86,9 @@ describe("Admin species and media routes refuse a caller without a session", () 
       expect(await json(path, 401, method, body)).toEqual({ error: "missing admin token" });
     });
     it(`${method} ${path} with a made-up token`, async () => {
-      expect(await json(path, 401, method, body, "not-a-real-token")).toEqual({ error: "invalid token" });
+      expect(await json(path, 401, method, body, "not-a-real-token")).toEqual({
+        error: "invalid token",
+      });
     });
   }
 });
@@ -104,14 +112,22 @@ describe("GET /api/species/<id>/videos", () => {
     expect(body.species_id).toBe(knownSpeciesId);
     expect(Array.isArray(body.videos)).toBe(true);
     for (const video of body.videos as Json[]) {
-      expect(Object.keys(video).sort()).toEqual(
-        ["alt_text", "download_link", "media_id", "species_id", "species_name", "storage_version", "streaming_link"],
-      );
+      expect(Object.keys(video).sort()).toEqual([
+        "alt_text",
+        "download_link",
+        "media_id",
+        "species_id",
+        "species_name",
+        "storage_version",
+        "streaming_link",
+      ]);
     }
   });
 
   it("answers 404 for a species that does not exist", async () => {
-    expect(await json("/api/species/999999/videos", 404)).toEqual({ error: "species 999999 not found" });
+    expect(await json("/api/species/999999/videos", 404)).toEqual({
+      error: "species 999999 not found",
+    });
   });
 });
 
@@ -131,7 +147,10 @@ describe("GET /api/species/search", () => {
     expect(reply.status).toBe(200);
     const results = reply.body as Json[];
     expect(Array.isArray(results)).toBe(true);
-    expect(results.some((row) => row.species_id === knownSpeciesId), "the searched species is in the results").toBe(true);
+    expect(
+      results.some((row) => row.species_id === knownSpeciesId),
+      "the searched species is in the results",
+    ).toBe(true);
     for (const row of results) {
       expect(Object.keys(row).sort()).toEqual(["common_name", "scientific_name", "species_id"]);
     }
@@ -174,7 +193,10 @@ describe.runIf(WRITES_ON)("Admin species writes (local stack only)", () => {
   let createdId: number | null = null;
 
   beforeAll(async () => {
-    const login = await json("/api/auth/admin-login", 200, "POST", { name: "admin", password: "admin" });
+    const login = await json("/api/auth/admin-login", 200, "POST", {
+      name: "admin",
+      password: "admin",
+    });
     token = login.access_token as string;
   });
 
@@ -193,14 +215,18 @@ describe.runIf(WRITES_ON)("Admin species writes (local stack only)", () => {
     const reply = await call("/species", "POST", NEW_SPECIES, token);
     expect(reply.status, JSON.stringify(reply.body)).toBe(200);
     const bundle = await json("/api/bundle", 200);
-    const row = (bundle.species_en as Json[]).find((r) => r.scientific_name === NEW_SPECIES.scientific_name);
+    const row = (bundle.species_en as Json[]).find(
+      (r) => r.scientific_name === NEW_SPECIES.scientific_name,
+    );
     expect(row, "the new species is in the bundle").toBeDefined();
     createdId = row?.species_id as number;
   });
 
   it("refuses a duplicate scientific name with 409", async () => {
     const body = await json("/species", 409, "POST", NEW_SPECIES, token);
-    expect(body.error).toBe(`Error the scientific name'${NEW_SPECIES.scientific_name}' is already there`);
+    expect(body.error).toBe(
+      `Error the scientific name'${NEW_SPECIES.scientific_name}' is already there`,
+    );
   });
 
   it("reads the new species back", async () => {
@@ -227,7 +253,9 @@ describe.runIf(WRITES_ON)("Admin species writes (local stack only)", () => {
   });
 
   it("deletes the species", async () => {
-    expect(await json(`/api/species/${String(createdId)}`, 200, "DELETE", undefined, token)).toEqual({
+    expect(
+      await json(`/api/species/${String(createdId)}`, 200, "DELETE", undefined, token),
+    ).toEqual({
       status: "deleted",
     });
     const bundle = await json("/api/bundle", 200);
