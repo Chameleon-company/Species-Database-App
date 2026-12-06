@@ -1,6 +1,8 @@
 # Admin route audit (SDA-S04)
 
 Every route in the Flask API (`services/flask-api`), who can call it and why.
+This page covers Flask only.
+For the routes on the Hono API, see [API.md](API.md).
 Audited on `master`, November 2026. Decisions on `/api/health` and
 `/api/ai/identify` from the backend lead (Omar).
 
@@ -11,7 +13,7 @@ valid, unexpired, unrevoked admin session token in the `Authorization` header.
 
 | Method | Route | File | Who can call it | Why | Test |
 |---|---|---|---|---|---|
-| GET | `/api/resolve-image` | app.py, and `apps/api/src/resolve-image.ts` on Hono | Admin | Fetches remote images for the admin media screen | test_admin_routes_auth |
+| GET | `/api/resolve-image` | app.py | Admin | Fetches remote images for the admin media screen | test_admin_routes_auth |
 | POST | `/upload-species` | app.py | Admin | Bulk species import from Excel | test_user_routes_auth |
 | POST | `/audit-species` | app.py | Admin | Validates an import file before upload | test_user_routes_auth |
 | POST | `/species` | app.py | Admin | Creates a species | test_user_routes_auth |
@@ -44,7 +46,7 @@ valid, unexpired, unrevoked admin session token in the `Authorization` header.
 | Method | Route | File | Who can call it | Why |
 |---|---|---|---|---|
 | GET | `/` | app.py | Anyone | Status page |
-| GET | `/privacy` | app.py, and `apps/api/src/app.ts` on Hono | Anyone | Privacy policy must be public |
+| GET | `/privacy` | app.py | Anyone | Privacy policy must be public |
 | GET | `/health` | app.py | Anyone | Liveness ping for Render, returns no data |
 | GET | `/api/health` | app.py | Anyone | Returns only `{"status": "ok"}`, same as the Hono API (SDA-B01, SDA-B02). Per-table status moved to `/api/admin/health` |
 | GET | `/api/bundle` | app.py | Field app | Offline species bundle; field users have no admin token |

@@ -83,6 +83,7 @@ describe("extractPageImage", () => {
     ],
     ['<meta property="og:image" content="/j.jpg?x=1>2">', "/j.jpg?x=1>2"],
     ["<meta property=og:image content=/k.jpg>", "/k.jpg"],
+    ['<meta content="/first.jpg" content="/second.jpg" property="og:image">', "/first.jpg"],
     ['<meta PROPERTY = "OG:IMAGE" CONTENT = "/l.jpg">', "/l.jpg"],
     ['<meta property="og:image" content="/m.jpg?a=1&AMP;b=2">', "/m.jpg?a=1&b=2"],
     [

@@ -407,6 +407,9 @@ For an image link, `/api/resolve-image` returns the link.
 For a page, it returns the og:image of the page, or else the twitter:image.
 
 `apps/api/src/resolve-image.ts` holds the image check.
+It asks DNS directly for the A and AAAA addresses of a host.
+That lookup does not use the libuv thread pool, and it stops after 2 tries of 2 seconds.
+It does not read `/etc/hosts`.
 It fetches only http and https URLs.
 It fetches only from a host whose every address is public.
 The socket connects to the same addresses that the check passed.
@@ -428,14 +431,18 @@ That limit covers the response body and the check of the page image.
 One call makes up to 5 requests, and can thus take up to 30 seconds.
 The route has no limit on calls at the same time, as on Flask.
 Only an admin can call it.
+On a stop signal, `server.ts` waits 10 seconds for open requests.
+A call that is still open then gets a closed connection, not a `502`.
 
 `apps/api/src/privacy.html` is the one copy of the privacy page.
 Flask serves the same file until SDA-B08 removes Flask.
 The formatter skips the file.
 Both APIs thus send the same body, but not the same headers.
 The Hono API reads the file once, at start.
-The field app links to `/privacy` on the Flask host.
-That link moves to the Hono host when SDA-B07 moves the API address.
+The legacy field app links to `/privacy` on the Flask host.
+The links are fixed in `apps/field-legacy/login.html` and `apps/field-legacy/login_tetum.html`.
+They do not use the API address in `scripts/config.js`.
+SDA-B07 must change these two links when it moves the API address.
 
 ### Differences from Flask
 
@@ -451,10 +458,17 @@ That link moves to the Hono host when SDA-B07 moves the API address.
   Flask uses the error page, and can return the image of that page.
 - The API drops a user name and password from the URL.
   Flask sends them to the host.
-- The API decodes character references in the page image link, such as `&amp;`.
+- The API decodes the five XML entities, such as `&amp;`, and numeric references in the page image link.
+  It does not decode other named references, such as `&nbsp;`.
   Flask returns the link as the page has it.
-- An attribute name matches only as a full name.
-  Flask also takes `data-content` for `content`.
+- The API reads the attributes of a meta tag as HTML does.
+  A quoted value can hold `>`, and the value can be without quotes.
+  Text inside the value of one attribute is not a second attribute.
+  Flask uses regular expressions, which can take `data-content` for `content`.
+- The API refuses some addresses that Flask allows.
+  Examples are `100.64.0.0/10`, `192.88.99.0/24` and IPv6 addresses outside `2000::/3`, such as `fec0::/10`.
+- The API does not read `/etc/hosts`.
+  Flask asks the operating system, which reads it.
 - `resolved_url` is the URL in its normal form.
   For example, it has a `/` after the host.
 - A redirect to a private address on the fifth request is `502` with `too many redirects`.
