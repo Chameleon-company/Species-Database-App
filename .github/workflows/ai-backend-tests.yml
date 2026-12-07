@@ -1,23 +1,17 @@
+# SDA-W05: the two jobs below run on every pull request to master, with no
+# `paths` filter. GitHub cannot merge a pull request while a required check is
+# missing, so a filtered workflow that did not start (for example on a
+# docs-only PR) would block that PR forever once the check is required.
+# The Hono API tests run in the `validate-repo` job of ci-cd.yml, also on every
+# pull request.
 name: Backend Tests
 
 on:
   workflow_dispatch:
   push:
     branches: ["master"]
-    paths:
-      - "apps/api/src/privacy.html"
-      - "ml/training/**"
-      - "services/flask-api/**"
-      - "supabase/schema/**"
-      - ".github/workflows/ai-backend-tests.yml"
   pull_request:
     branches: ["master"]
-    paths:
-      - "apps/api/src/privacy.html"
-      - "ml/training/**"
-      - "services/flask-api/**"
-      - "supabase/schema/**"
-      - ".github/workflows/ai-backend-tests.yml"
 
 permissions:
   contents: read
