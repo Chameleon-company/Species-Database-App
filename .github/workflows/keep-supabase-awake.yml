@@ -1,8 +1,14 @@
 # SDA-S05: stop the production Supabase project from pausing.
 #
 # Why: Supabase pauses a Free plan project after 7 days of low activity, and
-# that has taken the app down before. This job reads the database through the
-# live API once a day.
+# that has taken the app down before. The first job reads the production
+# database through the live API once a day.
+#
+# The second job does the same for the dev project, by reading species_en (one row
+# at most) from its REST API with the secrets of the "dev" environment. A 200 with a
+# JSON array counts, so an empty table still passes. A ping cannot wake
+# a project that is already paused: restore it from the Supabase dashboard first.
+# The two jobs are independent, so a failure in one does not stop the other.
 #
 # xPand and Supabase Pro: the SDA-S05 owner did not contact xPand about funding
 # it, so this card has no answer from them. After the sprint meeting, the owner
@@ -89,4 +95,65 @@ jobs:
           done
 
           echo "::error title=Database check failed::Only $successes of $REQUIRED_SUCCESSES checks passed. Check the Render API service, then whether the Supabase project is paused."
+          exit 1
+
+  ping-dev-database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The dev secrets live in this environment. Its deployment branch rule allows
+    # only master, and a scheduled run always uses the default branch.
+    environment: dev
+    env:
+      DEV_SUPABASE_URL: ${{ secrets.DEV_SUPABASE_URL }}
+      DEV_SUPABASE_KEY: ${{ secrets.DEV_SUPABASE_KEY }}
+      REQUIRED_SUCCESSES: "5"
+      MAX_ATTEMPTS: "8"
+      PAUSE_SECONDS: "30"
+
+    steps:
+      - name: Check the dev project can read the database
+        run: |
+          if [ -z "$DEV_SUPABASE_URL" ] || [ -z "$DEV_SUPABASE_KEY" ]; then
+            echo "::error title=Dev secrets missing::DEV_SUPABASE_URL or DEV_SUPABASE_KEY is not set in the dev environment."
+            exit 1
+          fi
+
+          # A read of species_en (one row at most) through PostgREST, like the read the
+          # production job makes through the API. The key goes in the apikey header only: a new
+          # style secret key (sb_secret_...) is not a JWT, so it is not sent as a
+          # Bearer token. The URL and key are secrets, so they are never printed.
+          url="${DEV_SUPABASE_URL%/}/rest/v1/species_en?select=species_id&limit=1"
+          body_file="$(mktemp)"
+          successes=0
+          echo "Checking the dev project"
+
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            # Empty the file so an earlier response is never counted twice.
+            : > "$body_file"
+            # curl prints 000 when there is no HTTP response, such as a timeout.
+            code="$(curl --silent --show-error --max-time 30 \
+              --header "apikey: $DEV_SUPABASE_KEY" \
+              --output "$body_file" --write-out '%{http_code}' "$url")" || true
+
+            # PostgREST answers a read with a JSON array: [] for an empty table and [{...}]
+            # for a row. An error is a JSON object, which starts with "{". So a 200 whose
+            # body starts with "[" proves the database answered, even if species_en is empty.
+            if [ "$code" = "200" ] && [ "$(head -c 1 "$body_file")" = "[" ]; then
+              successes=$((successes + 1))
+              echo "Attempt $attempt: the database answered ($successes of $REQUIRED_SUCCESSES)"
+            else
+              echo "Attempt $attempt: failed with HTTP $code: $(head -c 300 "$body_file")"
+            fi
+
+            if [ "$successes" -ge "$REQUIRED_SUCCESSES" ]; then
+              echo "The dev database was read $successes times."
+              exit 0
+            fi
+
+            if [ "$attempt" -lt "$MAX_ATTEMPTS" ]; then
+              sleep "$PAUSE_SECONDS"
+            fi
+          done
+
+          echo "::error title=Dev database check failed::Only $successes of $REQUIRED_SUCCESSES reads passed. If the dev project is paused, restore it from the Supabase dashboard first: a ping cannot wake a paused project."
           exit 1
