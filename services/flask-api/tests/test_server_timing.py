@@ -13,12 +13,12 @@ import unittest
 
 from test_user_routes_auth import FLASK_APP, GARBAGE, _reset
 
-SERVER_TIMING = re.compile(r"^total;dur=\d+(\.\d+)?, db;dur=\d+(\.\d+)?$")
+SERVER_TIMING = re.compile(r"^total;dur=\d+(\.\d+)?, db;dur=\d+(\.\d+)?;desc=.\d+ queries.$")
 
 
 def _parts(header):
     total, db = header.split(", ")
-    return float(total.split("=")[1]), float(db.split("=")[1])
+    return float(total.split("=")[1]), float(db.split("=")[1].split(";")[0])
 
 
 class TestServerTiming(unittest.TestCase):

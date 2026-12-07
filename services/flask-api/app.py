@@ -63,6 +63,7 @@ def _time_database_calls(client):
         finally:
             if has_request_context():
                 g.db_ms = getattr(g, "db_ms", 0.0) + (time.perf_counter() - started) * 1000
+                g.db_queries = getattr(g, "db_queries", 0) + 1
 
     session.send = timed_send
 
@@ -1301,25 +1302,17 @@ def delete_user(user_id):
 def start_timer():
     request.start_time = time.time()
     g.db_ms = 0.0
+    g.db_queries = 0
 
 @app.after_request
 def log_time(response):
-
     duration = time.time() - request.start_time
     db_ms = getattr(g, "db_ms", 0.0)
-
+    db_queries = getattr(g, "db_queries", 0)
     response.headers["Server-Timing"] = (
-        f"total;dur={duration * 1000:.1f}, db;dur={db_ms:.1f}"
+        f'total;dur={duration * 1000:.1f}, db;dur={db_ms:.1f};desc="{db_queries} queries"'
     )
-
-    print(
-        f"{request.method} "
-        f"{request.path} "
-        f"{response.status_code} "
-        f"{duration:.2f}s "
-        f"(db {db_ms / 1000:.2f}s)"
-    )
-
+    print(f"{request.method} {request.path} {response.status_code} {duration:.2f}s (db {db_ms / 1000:.2f}s, {db_queries} queries)")
     return response
 
 #max rows a single search may return, stops an open query pulling the table
