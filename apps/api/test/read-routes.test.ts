@@ -430,7 +430,8 @@ describe("GET /health", () => {
     const request = Promise.resolve(createApp({ db: never as unknown as Db }).request("/health"));
     void request.then((res) => (answer = res));
     await vi.advanceTimersByTimeAsync(2999);
-    expect(execute).toHaveBeenCalledOnce();
+    // The species read and the trigger check start together and share the 3 seconds.
+    expect(execute).toHaveBeenCalledTimes(2);
     expect(answer).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     const res = await request;
@@ -442,6 +443,65 @@ describe("GET /health", () => {
       expect.objectContaining({ message: "no answer in 3000 ms" }),
     );
   });
+
+  /** Runs `work` on an app after `change` ran in a transaction, then rolls the change back. */
+  async function afterChange(
+    change: string,
+    work: (app: ReturnType<typeof createApp>) => Promise<void>,
+  ) {
+    const run = local.db.transaction(async (tx) => {
+      await tx.execute(sql.raw(change));
+      await work(createApp({ db: tx as unknown as Db }));
+      throw undo;
+    });
+    await expect(run).rejects.toBe(undo);
+  }
+
+  it("answers 200 when all six sync triggers work", async () => {
+    await afterChange("select 1", async (app) => {
+      const res = await app.request("/health");
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ status: "healthy", database: "connected" });
+    });
+  });
+
+  it.each([
+    [
+      "a dropped trigger",
+      "drop trigger species_en_sync_change on public.species_en",
+      "species_en_sync_change",
+    ],
+    [
+      "a disabled trigger",
+      "alter table public.media disable trigger media_sync_truncate",
+      "media_sync_truncate",
+    ],
+    [
+      "a replica-only trigger",
+      "alter table public.species_tet enable replica trigger species_tet_sync_change",
+      "species_tet_sync_change",
+    ],
+  ])(
+    "answers 503 for %s, and the log names it but the answer does not",
+    async (_, change, name) => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      await afterChange(change, async (app) => {
+        const res = await app.request("/health");
+        expect(res.status).toBe(503);
+        const body = await res.json();
+        expect(body).toEqual({
+          status: "unhealthy",
+          database: "connected",
+          sync_triggers: "missing",
+        });
+        expect(JSON.stringify(body)).not.toContain(name);
+      });
+      expect(log).toHaveBeenCalledWith(
+        "health check failed: sync triggers missing or disabled:",
+        name,
+      );
+    },
+  );
 });
 
 describe("database errors", () => {
@@ -511,6 +571,26 @@ describe("CORS", () => {
       expect(res.headers.get("vary")).toContain("Origin");
     },
   );
+
+  it("an allowed origin can read the ETag of the bundle, and a refused one gets no header", async () => {
+    const allowed = await app.request("/api/bundle", { headers: { Origin: ORIGIN } });
+    expect(allowed.headers.get("access-control-expose-headers")).toBe("ETag");
+    expect(allowed.headers.get("etag")).toMatch(/^W\/"v\d+"$/);
+    const refused = await app.request("/api/bundle", {
+      headers: { Origin: "https://evil.example" },
+    });
+    expect(refused.headers.get("access-control-expose-headers")).toBeNull();
+  });
+
+  it("a 304 also exposes the ETag", async () => {
+    const first = await app.request("/api/bundle");
+    const etag = first.headers.get("etag") ?? "";
+    const res = await app.request("/api/bundle", {
+      headers: { Origin: ORIGIN, "If-None-Match": etag },
+    });
+    expect(res.status).toBe(304);
+    expect(res.headers.get("access-control-expose-headers")).toBe("ETag");
+  });
 
   it("a preflight allows the methods and headers that the two apps send", async () => {
     const res = await app.request("/upload-media", {

@@ -256,9 +256,29 @@ For the same database, each answer is the same as the Flask answer, with these d
   For an unknown path, Flask answers `404`, and this API answers `204` to an allowed origin.
   Any other preflight on an unknown path is `404` on both.
 
-`/api/bundle` has no cache.
-Each call reads every row in one transaction, on one of the 5 pool connections.
+`/api/bundle` keeps the newest bundle in memory (SDA-B10), and Flask has no such cache.
+Each call costs one `max(version)` query on one of the 5 pool connections.
+Only a changelog version the API has not seen reads all three tables, in one transaction.
+Requests that arrive together after a change share that one read.
+Every change to species or media raises the version in the same transaction (SDA-A12), so the next call after a change reads the rows again.
+The cache holds one bundle, so its memory stays at the size of one bundle.
 `/health` uses the same pool.
+
+The cache is correct only while the six sync triggers of migration 004 exist and are enabled, because they raise the version.
+So the Hono `/health` checks them, in one `pg_trigger` query that runs beside the `species_en` read, inside the same 3 seconds.
+When one is missing or disabled, `/health` answers `503` with `{"status": "unhealthy", "database": "connected", "sync_triggers": "missing"}`, and Render stops sending traffic to that instance.
+When the database does not answer, it is still `500` with `{"status": "unhealthy", "database": "disconnected"}`.
+The log names the missing triggers, and the answer does not.
+
+The answer carries `ETag: W/"v<version>"` and `Cache-Control: no-cache`.
+`no-cache` lets a client keep the bundle but makes it ask first.
+A request with a matching `If-None-Match` gets `304` with no body, and the API reads no table for it.
+A weak and a strong tag with the same text match, and `*` matches any tag.
+A browser sends `If-None-Match` by itself.
+A client that stores the bundle in its own storage must save the `ETag` and send it back.
+A cross-origin script can read the `ETag` header only if the API lists it in `Access-Control-Expose-Headers`.
+The API lists it for every allowed origin, on the `200` and on the `304`.
+The body has `version`, the same number as in the tag, so a client without header access can read it there.
 
 Two more points for a client of these routes:
 
@@ -298,8 +318,8 @@ A write that Flask or the dashboard runs takes the row lock first.
 One side of such a pair can end with a deadlock error.
 The Hono API then answers `500` and stores nothing.
 The API writes no changelog rows.
-The API does not check that the database has that trigger.
-Without it, a phone does not see a change that this API makes.
+Without that trigger, a phone does not see a change that this API makes.
+The write routes do not check for it, but `/health` does: it answers `503` while one of the six triggers is missing or disabled.
 Send no traffic to these routes before the database has it.
 
 ### Storage for uploads

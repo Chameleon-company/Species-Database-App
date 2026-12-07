@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, max } from "drizzle-orm";
 import type { Db, Tx } from "./db.ts";
 import { changelog, media, species_en, species_tet } from "./db/schema.ts";
 
@@ -19,6 +19,16 @@ const INTEGER = new RegExp(`^${SPACE}([+-]?\\d+(?:_\\d+)*)${SPACE}$`);
 export function parseVersion(text: string | undefined): number | null {
   const digits = INTEGER.exec(text ?? "")?.[1];
   return digits === undefined ? null : Number(digits.replaceAll("_", ""));
+}
+
+/**
+ * The latest changelog version, from one small query. It is 1 when the changelog is empty, the same
+ * rule as in `readBundle`. Every change to species or media raises it (the SDA-A12 triggers), so it
+ * tells a cached bundle apart from a stale one.
+ */
+export async function readVersion(db: Db): Promise<number> {
+  const [row] = await db.select({ version: max(changelog.version) }).from(changelog);
+  return row?.version ?? 1;
 }
 
 /** Every species and media row, with the latest changelog version. The version is 1 when the changelog is empty. */
