@@ -4,13 +4,14 @@ import {
   pgTable,
   integer,
   varchar,
+  unique,
   serial,
   boolean,
   timestamp,
   text,
+  uuid,
   foreignKey,
   check,
-  unique,
   inet,
   jsonb,
 } from "drizzle-orm/pg-core";
@@ -32,16 +33,21 @@ export const species_tet_s07_backup = pgTable("species_tet_s07_backup", {
   merged_into: integer(),
 });
 
-export const users = pgTable("users", {
-  user_id: serial().primaryKey().notNull(),
-  name: varchar({ length: 100 }).notNull(),
-  password_hash: varchar({ length: 255 }),
-  role: varchar({ length: 50 }).notNull(),
-  is_active: boolean().default(true),
-  created_at: timestamp({ mode: "string" }).default(sql`CURRENT_TIMESTAMP`),
-  updated_at: timestamp({ mode: "string" }).default(sql`CURRENT_TIMESTAMP`),
-  auth_provider: text().default("local").notNull(),
-});
+export const users = pgTable(
+  "users",
+  {
+    user_id: serial().primaryKey().notNull(),
+    name: varchar({ length: 100 }).notNull(),
+    password_hash: varchar({ length: 255 }),
+    role: varchar({ length: 50 }).notNull(),
+    is_active: boolean().default(true),
+    created_at: timestamp({ mode: "string" }).default(sql`CURRENT_TIMESTAMP`),
+    updated_at: timestamp({ mode: "string" }).default(sql`CURRENT_TIMESTAMP`),
+    auth_provider: text().default("local").notNull(),
+    auth_user_id: uuid(),
+  },
+  (table) => [unique("users_auth_user_id_key").on(table.auth_user_id)],
+);
 
 export const species_en = pgTable("species_en", {
   species_id: serial().primaryKey().notNull(),
