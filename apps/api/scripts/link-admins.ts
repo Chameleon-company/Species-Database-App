@@ -87,27 +87,30 @@ console.log(apply ? "Mode: APPLY, this changes data" : "Mode: dry run, nothing i
 
 // Only active admins who have no link yet need one.
 const pending = await db
-  .select({ name: users.name })
+  .select({ id: users.user_id, name: users.name, provider: users.auth_provider })
   .from(users)
   .where(and(eq(users.role, "admin"), eq(users.is_active, true), isNull(users.auth_user_id)))
   .orderBy(asc(users.user_id));
 
 let problems = 0;
-for (const { name } of pending) {
+for (const { id, name, provider } of pending) {
+  // The user id and sign-in provider let the owner tick each admin off against the production
+  // list in docs/backend/ADMIN_LINKING.md ("The six production admins").
+  const who = `${name} (user ${id}, ${provider})`;
   const entry = entries.get(name);
   if (!entry) {
-    console.log(`MISSING  ${name}: not in ${file}`);
+    console.log(`MISSING  ${who}: not in ${file}`);
     problems++;
     continue;
   }
   if (!apply) {
-    console.log(`PLAN     ${name}: ${describeEntry(entry)}`);
+    console.log(`PLAN     ${who}: ${describeEntry(entry)}`);
     continue;
   }
   const result = await applyEntry(db, auth, name, entry);
   const detail = "detail" in result ? ` (${result.detail})` : "";
   console.log(
-    `${result.status === "linked" ? "LINKED  " : "FAILED  "} ${name}: ${result.status}${detail}`,
+    `${result.status === "linked" ? "LINKED  " : "FAILED  "} ${who}: ${result.status}${detail}`,
   );
   if (result.status !== "linked") problems++;
 }

@@ -9,6 +9,35 @@ This is a one-time step for the admins that exist today. A new admin is linked w
 created: SDA-B06's `POST /api/users` calls `provisionAdmin` in `apps/api/src/provision-admin.ts`,
 which creates (or invites) the Supabase Auth user and stores its id in the same call.
 
+Finish the linking **before the admin dashboard starts calling the Hono admin routes** (SDA-B07).
+Until then the dashboard uses the Flask routes, which are not affected.
+
+## The six production admins
+
+Production has six active admins. Michael checked them after the 8 December product owner meeting.
+Only one of them has a Supabase Auth user today, so the other five must be created or invited, and
+all six must be linked, or the missing ones lose admin access when the dashboard moves.
+
+| `user_id` | `auth_provider` | Supabase Auth user today | How to link |
+| --- | --- | --- | --- |
+| 7 | not recorded here | yes, made with an email and a password | `auth_user_id` column: the id of that user (Authentication, Users) |
+| 17, 25, 26 | not recorded here | no | `email` column: the script invites them. Run the check below first, because one of them could be a Google admin |
+| 27, 28 | `google` | no, the product owner added the rows in the table editor, so no Auth user exists | `email` column: the script invites them. See "Google admins" |
+
+Before building the file, the owner runs this read-only query on the project and checks that it
+returns the six rows above (a different list means the table changed, so follow the list):
+
+```sql
+select user_id, name, auth_provider, auth_user_id is not null as linked
+from public.users
+where role = 'admin' and is_active
+order by user_id;
+```
+
+The script finds each admin by `name`, so the file needs the exact `name` from this query. The email
+addresses are sent privately and go only into the file, which stays outside the repository. The
+dry run prints the `user_id` and the provider next to each name, so you can tick off all six.
+
 ## Who runs it
 
 The owner of the Supabase project runs every production command. Claude and the code never hold a
@@ -66,13 +95,28 @@ same command again to retry only the admins who are still unlinked.
   active admin, 403 for a Supabase user who is not linked, and 401 with no token.
 - Confirm no admin is left: `select name from public.users where role = 'admin' and is_active and auth_user_id is null;` returns no rows.
 
-## Google sign-in
+## Google admins (users 27 and 28)
 
-An admin who signs in with Google needs a Supabase Auth user, and with self sign-up off, Supabase
-will not create one at first sign-in. Create it with the same email as their Google account (an
-`email` row in the file), then link it as above. Whether Supabase then attaches the Google
-identity to that existing user when the emails match is **not yet confirmed**: test it on dev with
-one account before relying on it.
+**Which way:** invite them with the script, in the same run as the other four, with an `email` row
+in the file. **When the id is stored:** at `--apply`, in the same call that creates the Supabase
+user. It is not stored later, after their first Google sign-in.
+
+Why not wait for the first Google sign-in: the link would depend on Supabase letting a Google
+sign-in create a user while self sign-up is off, and on the Google provider being set up. Neither
+is confirmed (Supabase's documentation does not say whether a Google sign-in creates a user when
+sign-up is off). An invite is an admin action, so it works with sign-up off and needs no Google
+setup. With the id stored at apply time, 27 and 28 are linked on the same day as the others.
+
+**Not confirmed, so test it on dev before telling them to use Google:**
+
+- Supabase documents that it links identities with the same email to one user. It does not say
+  what happens for an invited user who has not accepted the invite.
+- On dev, with the Google provider on: invite one test address, then sign in with Google using
+  that address. Open Authentication, Users and check that there is still **one** user with two
+  identities and the same id.
+- If a second user appears, its token is for an id that is not linked, so the API answers 403 and
+  nothing else breaks. Then tell the two admins to follow the invite email, set a password, and
+  sign in with email and password. Their access does not depend on the Google result.
 
 ## Undo
 
