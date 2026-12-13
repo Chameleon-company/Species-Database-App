@@ -5,6 +5,7 @@ import { users } from "../src/db/schema.ts";
 import {
   AuthAdminError,
   createAuthAdmin,
+  entryProblem,
   linkAdmin,
   provisionAdmin,
   type AuthAdmin,
@@ -50,6 +51,24 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.restoreAllMocks();
   await local.db.delete(users).where(like(users.name, `${PREFIX}%`));
+});
+
+describe("entryProblem", () => {
+  it("accepts a valid email, or a user id even with no email", () => {
+    expect(entryProblem({ email: EMAIL, authUserId: "" })).toBeNull();
+    expect(entryProblem({ email: "", authUserId: randomUUID() })).toBeNull();
+  });
+
+  it.each(["", "admin", "admin@localhost", "two words@example.test"])(
+    "refuses the email %j",
+    (email) => {
+      expect(entryProblem({ email, authUserId: "" })).toBe("no valid email");
+    },
+  );
+
+  it("refuses a user id that is not a uuid, even beside a valid email", () => {
+    expect(entryProblem({ email: EMAIL, authUserId: "1" })).toBe("the user id is not a uuid");
+  });
 });
 
 describe("provisionAdmin", () => {

@@ -7,19 +7,21 @@
 // The CSV has a header line `name,email,auth_user_id`. `name` is the admin's name in public.users.
 // Give an `email` to invite a new Supabase user, or an `auth_user_id` to link a user who already
 // exists (for example one who signed in with Google). Fields cannot contain commas.
+//
+// Every active admin without a link needs a usable line. If one has none, nothing is changed.
 import { readFileSync } from "node:fs";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { createDb, type Db } from "../src/db.ts";
 import { users } from "../src/db/schema.ts";
 import {
   createAuthAdmin,
+  entryProblem,
   linkAdmin,
   provisionAdmin,
+  type AdminEntry,
   type AuthAdmin,
   type LinkResult,
 } from "../src/provision-admin.ts";
-
-type Entry = { email: string; authUserId: string };
 
 function fail(message: string): never {
   console.error(message);
@@ -35,7 +37,7 @@ const optionOf = (flag: string) => {
 /** `a***@example.com`: enough to recognise an address in a log, not enough to copy it. */
 const mask = (email: string) => email.replace(/^(.).*(@.*)$/, "$1***$2");
 
-function readEntries(file: string): Map<string, Entry> {
+function readEntries(file: string): Map<string, AdminEntry> {
   const [header, ...lines] = readFileSync(file, "utf8")
     .split(/\r?\n/)
     .filter((line) => line.trim());
@@ -46,7 +48,7 @@ function readEntries(file: string): Map<string, Entry> {
   ) {
     fail(`${file} needs a header line with the columns name and email (or auth_user_id).`);
   }
-  const entries = new Map<string, Entry>();
+  const entries = new Map<string, AdminEntry>();
   for (const line of lines) {
     const cells = line.split(",").map((cell) => cell.trim());
     const cell = (column: string) => cells[columns.indexOf(column)] ?? "";
@@ -55,19 +57,16 @@ function readEntries(file: string): Map<string, Entry> {
   return entries;
 }
 
-function describeEntry(entry: Entry): string {
-  if (entry.authUserId) return "link to an existing Supabase user";
-  return entry.email ? `invite ${mask(entry.email)}` : "has no email or user id";
-}
+const describeEntry = (entry: AdminEntry) =>
+  entry.authUserId ? "link to an existing Supabase user" : `invite ${mask(entry.email)}`;
 
 async function applyEntry(
   db: Db,
   auth: AuthAdmin | null,
   name: string,
-  entry: Entry,
+  entry: AdminEntry,
 ): Promise<LinkResult> {
   if (entry.authUserId) return linkAdmin(db, name, entry.authUserId);
-  if (!entry.email) return { status: "bad_input" };
   if (!auth) return { status: "auth_failed", detail: "SUPABASE_URL or SUPABASE_KEY is not set" };
   return provisionAdmin(db, auth, name, entry.email, "invite");
 }
@@ -92,6 +91,13 @@ const pending = await db
   .where(and(eq(users.role, "admin"), eq(users.is_active, true), isNull(users.auth_user_id)))
   .orderBy(asc(users.user_id));
 
+// All or nothing: a run that links some admins and skips others is easy to read as finished, and
+// the skipped ones lose access when the dashboard moves. So one unusable line stops the whole run.
+const stopped = pending.some(({ name }) => {
+  const entry = entries.get(name);
+  return !entry || entryProblem(entry) !== null;
+});
+
 let problems = 0;
 for (const { id, name, provider } of pending) {
   // The user id and sign-in provider let the owner tick each admin off against the production
@@ -103,7 +109,13 @@ for (const { id, name, provider } of pending) {
     problems++;
     continue;
   }
-  if (!apply) {
+  const problem = entryProblem(entry);
+  if (problem) {
+    console.log(`INVALID  ${who}: ${problem}`);
+    problems++;
+    continue;
+  }
+  if (!apply || stopped) {
     console.log(`PLAN     ${who}: ${describeEntry(entry)}`);
     continue;
   }
@@ -120,5 +132,8 @@ for (const name of entries.keys()) {
   if (!known.has(name)) console.log(`SKIPPED  ${name}: not an active admin without a link`);
 }
 console.log(`${pending.length} admin(s) to link, ${problems} problem(s).`);
+if (apply && stopped) {
+  console.log("STOPPED: nothing was changed. Fix each MISSING or INVALID admin, then run again.");
+}
 await close();
 process.exit(problems === 0 ? 0 : 1);

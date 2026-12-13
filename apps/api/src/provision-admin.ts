@@ -133,6 +133,18 @@ export async function linkAdmin(db: Db, name: string, authUserId: string): Promi
   }
 }
 
+/** One line of the admins file that `scripts/link-admins.ts` reads. */
+export type AdminEntry = { email: string; authUserId: string };
+
+/**
+ * Why `entry` cannot link an admin, or `null` when it can. The linking script asks this about every
+ * pending admin before it writes anything. A user id wins over an email, as it does when applying.
+ */
+export function entryProblem(entry: AdminEntry): string | null {
+  if (entry.authUserId) return UUID.test(entry.authUserId) ? null : "the user id is not a uuid";
+  return EMAIL.test(entry.email) ? null : "no valid email";
+}
+
 /** `invite` emails a link. `{ password }` creates a confirmed user, for local use only. */
 export type How = "invite" | { password: string };
 
