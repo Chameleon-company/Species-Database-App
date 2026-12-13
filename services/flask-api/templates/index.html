@@ -198,53 +198,6 @@
             color: #b42318;
         }
 
-        .check-row {
-            display: flex;
-            align-items: flex-start;
-            justify-content: space-between;
-            gap: 12px;
-            padding: 10px 0;
-            border-bottom: 1px solid #eef5e4;
-        }
-
-        .check-row:last-child {
-            border-bottom: none;
-        }
-
-        .check-name {
-            font-weight: 600;
-            font-size: 0.92rem;
-            color: #1a2e10;
-        }
-
-        .check-msg {
-            font-size: 0.78rem;
-            color: #b42318;
-            margin-top: 2px;
-            max-width: 320px;
-            text-align: right;
-            word-break: break-word;
-        }
-
-        .check-pill {
-            flex-shrink: 0;
-            font-size: 0.72rem;
-            font-weight: 700;
-            padding: 3px 10px;
-            border-radius: 16px;
-            text-transform: uppercase;
-        }
-
-        .pill-ok {
-            background: #eaf6d8;
-            color: #2d6a0a;
-        }
-
-        .pill-error {
-            background: #fde8e8;
-            color: #b42318;
-        }
-
         .loading-text {
             color: #7a9464;
             font-size: 0.9rem;
@@ -328,12 +281,6 @@
                     </div>
                 `;
             }
-        }
-
-        function escapeHtml(str) {
-            const div = document.createElement("div");
-            div.textContent = str;
-            return div.innerHTML;
         }
 
         loadHealth();

@@ -27,7 +27,7 @@ The **Auth** column below means:
 | **Admin** | Valid admin session token required (`get_admin_user`) |
 | **Public** | No authentication performed |
 
-> **Note:** several `Public` rows below are endpoints that should probably require an admin session. See [Known gaps](#known-gaps). This table records how the API actually behaves, not how it ought to.
+> **Note:** this table records how the API actually behaves. The admin checks added in SDA-S04 are listed route by route in [admin-route-audit.md](admin-route-audit.md). What is still open is under [Known gaps](#known-gaps).
 
 ---
 
@@ -164,25 +164,26 @@ Returns 404 if the species does not exist, and `"videos": []` if it exists but h
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/users` | Public | Create a user |
-| GET | `/api/users` | Public | List users |
-| PUT | `/api/users/<user_id>` | Public | Update a user |
-| DELETE | `/api/users/<user_id>` | Public | Delete a user |
+| POST | `/api/users` | Admin | Create a user |
+| GET | `/api/users` | Admin | List users |
+| PUT | `/api/users/<user_id>` | Admin | Update a user |
+| DELETE | `/api/users/<user_id>` | Admin | Delete a user |
 
 ## Analytics
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/analytics/overview` | Public | Aggregate usage counters |
-| GET | `/analytics/users` | Public | Per-user activity |
+| GET | `/analytics/overview` | Admin | Aggregate usage counters |
+| GET | `/analytics/users` | Admin | Per-user activity |
 
 ## Utility
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/translate` | Public | Translate text to Tetum |
+| POST | `/translate` | Admin | Translate text to Tetum |
 | GET | `/health` | Public | **New.** Liveness and database connectivity |
-| GET | `/api/health` | Public | Per-table status for the admin dashboard. Came from `master`, see [Known gaps](#known-gaps) |
+| GET | `/api/health` | Public | Liveness only, returns `{"status": "ok"}`, same as the Hono API |
+| GET | `/api/admin/health` | Admin | Per-table status. No screen reads it yet |
 
 ### `GET /health`
 
@@ -192,7 +193,7 @@ Returns 404 if the species does not exist, and `"videos": []` if it exists but h
 
 Returns 200 when a trivial query against `species_en` succeeds, and 500 with `{"status": "unhealthy", "database": "disconnected"}` when it doesn't. Failure detail goes to the server log rather than the response, because the endpoint is unauthenticated. `docker compose` uses this for its healthcheck.
 
-Not to be confused with `/api/health`, which `master` added later and which walks every table for the status dashboard. Both routes are live. The handler behind `/health` is `basic_health_check`, renamed during the sync because Flask will not register two view functions under the same name.
+Not to be confused with `/api/health`, which only returns `{"status": "ok"}`, or `/api/admin/health`, which checks every table and needs an admin session. All three routes are live. The handler behind `/health` is `basic_health_check`, renamed during the sync because Flask will not register two view functions under the same name.
 
 ---
 
@@ -256,9 +257,29 @@ For the same database, each answer is the same as the Flask answer, with these d
   For an unknown path, Flask answers `404`, and this API answers `204` to an allowed origin.
   Any other preflight on an unknown path is `404` on both.
 
-`/api/bundle` has no cache.
-Each call reads every row in one transaction, on one of the 5 pool connections.
+`/api/bundle` keeps the newest bundle in memory (SDA-B10), and Flask has no such cache.
+Each call costs one `max(version)` query on one of the 5 pool connections.
+Only a changelog version the API has not seen reads all three tables, in one transaction.
+Requests that arrive together after a change share that one read.
+Every change to species or media raises the version in the same transaction (SDA-A12), so the next call after a change reads the rows again.
+The cache holds one bundle, so its memory stays at the size of one bundle.
 `/health` uses the same pool.
+
+The cache is correct only while the six sync triggers of migration 004 exist and are enabled, because they raise the version.
+So the Hono `/health` checks them, in one `pg_trigger` query that runs beside the `species_en` read, inside the same 3 seconds.
+When one is missing or disabled, `/health` answers `503` with `{"status": "unhealthy", "database": "connected", "sync_triggers": "missing"}`, and Render stops sending traffic to that instance.
+When the database does not answer, it is still `500` with `{"status": "unhealthy", "database": "disconnected"}`.
+The log names the missing triggers, and the answer does not.
+
+The answer carries `ETag: W/"v<version>"` and `Cache-Control: no-cache`.
+`no-cache` lets a client keep the bundle but makes it ask first.
+A request with a matching `If-None-Match` gets `304` with no body, and the API reads no table for it.
+A weak and a strong tag with the same text match, and `*` matches any tag.
+A browser sends `If-None-Match` by itself.
+A client that stores the bundle in its own storage must save the `ETag` and send it back.
+A cross-origin script can read the `ETag` header only if the API lists it in `Access-Control-Expose-Headers`.
+The API lists it for every allowed origin, on the `200` and on the `304`.
+The body has `version`, the same number as in the tag, so a client without header access can read it there.
 
 Two more points for a client of these routes:
 
@@ -310,8 +331,8 @@ A write that Flask or the dashboard runs takes the row lock first.
 One side of such a pair can end with a deadlock error.
 The Hono API then answers `500` and stores nothing.
 The API writes no changelog rows.
-The API does not check that the database has that trigger.
-Without it, a phone does not see a change that this API makes.
+Without that trigger, a phone does not see a change that this API makes.
+The write routes do not check for it, but `/health` does: it answers `503` while one of the six triggers is missing or disabled.
 Send no traffic to these routes before the database has it.
 
 ### Storage for uploads
@@ -559,11 +580,11 @@ Six endpoints and one bug fix reached the `backend` branch but not `master`:
 Recorded so they are not mistaken for intended behaviour. All of these exist on `master` today and are **not** introduced by the pending merge:
 
 - **`GET /api/auth/user-state` takes `user_id` from the query string** with no authorisation, so any user's state can be polled.
-- **`GET /api/health` is unauthenticated and returns raw exception text** for any table it cannot reach, which can name the host, database and driver. This is the same problem `/health` had before it was fixed on this branch. It came in from `master` with the status dashboard work, so it is left alone here for the same reason as the rows above.
 
-Fixing these means adding `get_admin_user` guards to endpoints owned by several different authors, so it is tracked separately rather than folded into the merge.
+It is listed as an open question in [admin-route-audit.md](admin-route-audit.md).
 
 ## Related
 
 - [`supabase/schema/migrations/README.md`](../../supabase/schema/migrations/README.md), schema change process
 - [`services/flask-api/tests/test_merge_readiness.py`](../../services/flask-api/tests/test_merge_readiness.py), offline test suite
+- [`admin-route-audit.md`](admin-route-audit.md), who can call each Flask route and why (SDA-S04)

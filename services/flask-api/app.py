@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify, send_file
+from flask import Flask, request, jsonify, send_file, g, has_request_context
 from werkzeug.utils import secure_filename
 from datetime import datetime
 import tempfile
@@ -48,6 +48,26 @@ CHANGELOG_PAGE = 1000
 
 print("Supabase URL:", SUPABASE_URL)
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+
+# SDA-B09: add up the time spent in database calls, per request
+def _time_database_calls(client):
+    session = getattr(getattr(client, "postgrest", None), "session", None)
+    if session is None:  # the offline test fakes have no real client
+        return
+    original_send = session.send
+
+    def timed_send(*args, **kwargs):
+        started = time.perf_counter()
+        try:
+            return original_send(*args, **kwargs)
+        finally:
+            if has_request_context():
+                g.db_ms = getattr(g, "db_ms", 0.0) + (time.perf_counter() - started) * 1000
+                g.db_queries = getattr(g, "db_queries", 0) + 1
+
+    session.send = timed_send
+
+_time_database_calls(supabase)
 
 #### GLOBAL ERROR HANDLERS ####
 # Catches ANY unhandled exception from ANY route and returns clean JSON
@@ -1281,19 +1301,18 @@ def delete_user(user_id):
 @app.before_request
 def start_timer():
     request.start_time = time.time()
+    g.db_ms = 0.0
+    g.db_queries = 0
 
 @app.after_request
 def log_time(response):
-
     duration = time.time() - request.start_time
-
-    print(
-        f"{request.method} "
-        f"{request.path} "
-        f"{response.status_code} "
-        f"{duration:.2f}s"
+    db_ms = getattr(g, "db_ms", 0.0)
+    db_queries = getattr(g, "db_queries", 0)
+    response.headers["Server-Timing"] = (
+        f'total;dur={duration * 1000:.1f}, db;dur={db_ms:.1f};desc="{db_queries} queries"'
     )
-
+    print(f"{request.method} {request.path} {response.status_code} {duration:.2f}s (db {db_ms / 1000:.2f}s, {db_queries} queries)")
     return response
 
 #max rows a single search may return, stops an open query pulling the table

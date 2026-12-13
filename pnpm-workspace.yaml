@@ -24,10 +24,13 @@ auditConfig:
     - GHSA-fc5q-39xc-vjpf
     # tar 7 in @capacitor/cli 8.4.3, the only package that uses tar here.
     # It unpacks only the templates inside its own package.
-    # These fixes need tar 8. The latest @capacitor/cli, 9.1.0, still asks for tar ^7.5.3.
+    # These fixes need tar 8. Only @capacitor/cli 9.2.0 and later ask for tar ^8.0.2,
+    # and that needs Capacitor 9 for the whole Android app.
     - GHSA-25mm-r35j-6hgm
+    - GHSA-343g-5v7x-x325
     - GHSA-3wwj-8j6r-q339
     - GHSA-4pf9-5fpx-xmr6
+    - GHSA-5qxq-cgm8-6j7r
     - GHSA-6wwr-g865-f46r
     - GHSA-72fp-85cc-g945
     - GHSA-7c32-79xj-j3jp
