@@ -14,7 +14,7 @@ import { createSpecies, deleteSpecies, updateSpecies } from "./species.ts";
 import type { Storage } from "./storage.ts";
 import { parseVersion, readChanges, readIncremental } from "./sync.ts";
 import { missingSyncTriggers } from "./sync-triggers.ts";
-import { createQueue, uploadFile } from "./upload.ts";
+import { createQueue, type Queue, uploadFile } from "./upload.ts";
 
 const HEALTH_TIMEOUT_MS = 3000;
 
@@ -58,8 +58,8 @@ const idOf = (c: Context) => {
  * `guardAdmin` runs before each admin route. Only tests replace it. Without `storage`, a file
  * upload answers 503. One upload runs at a time, because its file is in memory. Without
  * `resolveImage`, `/api/resolve-image` answers 503, and without `privacyPage`, `/privacy` does.
- * `loginLimit` holds the wrong-password counts of field sign-in. Answers under `/api/auth/` carry
- * `Cache-Control: no-store`.
+ * `loginLimit` holds the wrong-password counts of field sign-in, and `passwordChecks` runs its
+ * password checks one at a time. Answers under `/api/auth/` carry `Cache-Control: no-store`.
  */
 export function createApp({
   db,
@@ -69,6 +69,7 @@ export function createApp({
   resolveImage = null,
   privacyPage = null,
   loginLimit = createLoginLimit(),
+  passwordChecks = createQueue(),
 }: {
   db: Db;
   corsOrigins?: string[];
@@ -77,6 +78,7 @@ export function createApp({
   resolveImage?: ImageResolver | null;
   privacyPage?: string | null;
   loginLimit?: LoginLimit;
+  passwordChecks?: Queue;
 }) {
   const app = new Hono();
   const oneUpload = createQueue();
@@ -99,7 +101,9 @@ export function createApp({
   app.post("/api/auth/login", async (c) =>
     send(
       c,
-      await withObject(c, "name and password required", (body) => login(db, loginLimit, body)),
+      await withObject(c, "name and password required", (body) =>
+        login(db, loginLimit, passwordChecks, body),
+      ),
     ),
   );
 

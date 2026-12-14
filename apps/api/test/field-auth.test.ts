@@ -6,7 +6,8 @@ import { createApp } from "../src/app.ts";
 import type { Db } from "../src/db.ts";
 import { field_sessions, users } from "../src/db/schema.ts";
 import { hashToken } from "../src/field-auth.ts";
-import { createLoginLimit } from "../src/login-limit.ts";
+import { createLoginLimit, type LoginLimit } from "../src/login-limit.ts";
+import { createQueue, type Queue } from "../src/upload.ts";
 import { createLocalDb } from "./local-db.ts";
 
 const local = createLocalDb();
@@ -28,10 +29,13 @@ type Call = (
 ) => Promise<Answer>;
 
 /** Runs `work` on an app whose database is one transaction on the local stack, then rolls it back. */
-async function rolledBack(work: (call: Call, db: Db) => Promise<void>, limit = createLoginLimit()) {
+async function rolledBack(
+  work: (call: Call, db: Db) => Promise<void>,
+  options: { loginLimit?: LoginLimit; passwordChecks?: Queue } = {},
+) {
   const run = local.db.transaction(async (tx) => {
     const db = tx as unknown as Db;
-    const app = createApp({ db, loginLimit: limit });
+    const app = createApp({ db, ...options });
     const call: Call = async (method, path, init = {}) => {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       const auth = init.auth ?? (init.token && `Bearer ${init.token}`);
@@ -143,28 +147,71 @@ describe("POST /api/auth/login", () => {
 
   it("answers 429 with Retry-After once a name reaches the failure limit, even for the right password", async () => {
     const limit = createLoginLimit({ maxAttempts: 2 });
-    await rolledBack(async (call, db) => {
-      await addUser(db, "b16 field");
-      await addUser(db, "b16 other");
-      expect((await signIn(call, "b16 field", "wrong")).status).toBe(401);
-      expect((await signIn(call, "b16 field", "wrong")).status).toBe(401);
-      const locked = await signIn(call, "b16 field");
-      expect(locked.status).toBe(429);
-      expect(Number(locked.headers.get("Retry-After"))).toBeGreaterThan(0);
-      expect((await signIn(call, "b16 other")).status).toBe(200);
-    }, limit);
+    await rolledBack(
+      async (call, db) => {
+        await addUser(db, "b16 field");
+        await addUser(db, "b16 other");
+        expect((await signIn(call, "b16 field", "wrong")).status).toBe(401);
+        expect((await signIn(call, "b16 field", "wrong")).status).toBe(401);
+        const locked = await signIn(call, "b16 field");
+        expect(locked.status).toBe(429);
+        expect(Number(locked.headers.get("Retry-After"))).toBeGreaterThan(0);
+        expect((await signIn(call, "b16 other")).status).toBe(200);
+      },
+      { loginLimit: limit },
+    );
   });
 
   it("counts parallel guesses before their password checks finish", async () => {
     const limit = createLoginLimit({ maxAttempts: 3 });
-    await rolledBack(async (call, db) => {
-      await addUser(db, "b16 field");
-      const answers = await Promise.all(
-        Array.from({ length: 10 }, () => signIn(call, "b16 field", "wrong")),
-      );
-      const statuses = answers.map((res) => res.status).sort((a, b) => a - b);
-      expect(statuses).toEqual([401, 401, 401, 429, 429, 429, 429, 429, 429, 429]);
-    }, limit);
+    await rolledBack(
+      async (call, db) => {
+        await addUser(db, "b16 field");
+        const answers = await Promise.all(
+          Array.from({ length: 10 }, () => signIn(call, "b16 field", "wrong")),
+        );
+        const statuses = answers.map((res) => res.status).sort((a, b) => a - b);
+        expect(statuses).toEqual([401, 401, 401, 429, 429, 429, 429, 429, 429, 429]);
+      },
+      { loginLimit: limit },
+    );
+  });
+
+  it("runs password checks one at a time and answers 503 when 8 already wait", async () => {
+    const passwordChecks = createQueue();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const realCompare = bcrypt.compare;
+    let running = 0;
+    let mostAtOnce = 0;
+    vi.spyOn(bcrypt, "compare").mockImplementation(async (password, hash) => {
+      running += 1;
+      mostAtOnce = Math.max(mostAtOnce, running);
+      await gate;
+      const matches = await realCompare(password, hash);
+      running -= 1;
+      return matches;
+    });
+    await rolledBack(
+      async (call) => {
+        const answers = Array.from({ length: 10 }, (_, i) => signIn(call, `b16 nobody ${i}`));
+        await vi.waitFor(() => expect(passwordChecks.pending()).toBe(8));
+        release();
+        const settled = await Promise.all(answers);
+        const busy = settled.filter((res) => res.status === 503);
+        expect(settled.map((res) => res.status).sort((a, b) => a - b)).toEqual([
+          ...Array(8).fill(401),
+          503,
+          503,
+        ]);
+        expect(busy[0].headers.get("Retry-After")).toBe("1");
+        expect(passwordChecks.pending()).toBe(0);
+        expect(mostAtOnce).toBe(1);
+      },
+      { passwordChecks },
+    );
   });
 
   it("runs one bcrypt compare at cost 12 for an unknown name, an account with no password and a malformed hash", async () => {
@@ -193,14 +240,17 @@ describe("POST /api/auth/login", () => {
 
   it("answers 401 with no compare and no attempt for a name over 100 characters or a password over 1024", async () => {
     const limit = createLoginLimit({ maxAttempts: 1 });
-    await rolledBack(async (call, db) => {
-      await addUser(db, "b16 field");
-      const compare = vi.spyOn(bcrypt, "compare");
-      expect((await signIn(call, "n".repeat(101))).status).toBe(401);
-      expect((await signIn(call, "b16 field", "p".repeat(1025))).status).toBe(401);
-      expect(compare).not.toHaveBeenCalled();
-      expect((await signIn(call, "b16 field")).status).toBe(200);
-    }, limit);
+    await rolledBack(
+      async (call, db) => {
+        await addUser(db, "b16 field");
+        const compare = vi.spyOn(bcrypt, "compare");
+        expect((await signIn(call, "n".repeat(101))).status).toBe(401);
+        expect((await signIn(call, "b16 field", "p".repeat(1025))).status).toBe(401);
+        expect(compare).not.toHaveBeenCalled();
+        expect((await signIn(call, "b16 field")).status).toBe(200);
+      },
+      { loginLimit: limit },
+    );
   });
 
   it("refuses a NUL character or a lone surrogate in the name or the password with 400", async () => {
@@ -218,13 +268,16 @@ describe("POST /api/auth/login", () => {
 
   it("clears the failure count after a sign-in", async () => {
     const limit = createLoginLimit({ maxAttempts: 2 });
-    await rolledBack(async (call, db) => {
-      await addUser(db, "b16 field");
-      await signIn(call, "b16 field", "wrong");
-      expect((await signIn(call, "b16 field")).status).toBe(200);
-      await signIn(call, "b16 field", "wrong");
-      expect((await signIn(call, "b16 field")).status).toBe(200);
-    }, limit);
+    await rolledBack(
+      async (call, db) => {
+        await addUser(db, "b16 field");
+        await signIn(call, "b16 field", "wrong");
+        expect((await signIn(call, "b16 field")).status).toBe(200);
+        await signIn(call, "b16 field", "wrong");
+        expect((await signIn(call, "b16 field")).status).toBe(200);
+      },
+      { loginLimit: limit },
+    );
   });
 
   it("keeps the 10 most recent sessions of a user and drops expired ones", async () => {

@@ -34,15 +34,25 @@ const REFUSALS: Record<Refusal, Reply> = {
 const TOO_LARGE = failure(413, "the file is too large");
 const REQUIRED = failure(400, "file, species_name and media_type (image or video) are required");
 
-/** Runs the tasks it gets one at a time, in the order they come. A task that fails does not stop the next. */
+/**
+ * Runs the tasks it gets one at a time, in the order they come. A task that fails does not stop
+ * the next. `pending()` counts the tasks that wait or run.
+ */
 export function createQueue() {
   let last: Promise<unknown> = Promise.resolve();
-  return <T>(task: () => Promise<T>): Promise<T> => {
-    const run = last.then(task, task);
+  let pending = 0;
+  const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
+    pending += 1;
+    const run = last.then(task, task).finally(() => {
+      pending -= 1;
+    });
     last = run;
     return run;
   };
+  return Object.assign(enqueue, { pending: () => pending });
 }
+
+export type Queue = ReturnType<typeof createQueue>;
 
 /** The form in the request body, or the refusal. It stops at `MAX_BODY_BYTES`, whatever Content-Length says. */
 async function readForm(request: Request): Promise<FormData | Reply> {

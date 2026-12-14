@@ -5,17 +5,23 @@ import type { Db } from "./db.ts";
 import { field_sessions, users } from "./db/schema.ts";
 import { failure, fits, isText, type Reply } from "./json.ts";
 import type { LoginLimit } from "./login-limit.ts";
+import type { Queue } from "./upload.ts";
 
 const SESSION_IDLE = sql`interval '60 days'`;
 const MAX_SESSIONS = 10;
 const MAX_PASSWORD_LENGTH = 1024;
 const NAME_LENGTH = 100;
+const MAX_QUEUED_CHECKS = 8;
 const BCRYPT_HASH = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
 
 /** A cost-12 bcrypt hash of a discarded random secret. Nothing matches it. */
 const DUMMY_HASH = "$2b$12$./02W2gAGw3PUXtNV3tDNe3vO30.vlt9NC.seFYmkP8PTHRjlbG7G";
 
 const INVALID_CREDENTIALS = failure(401, "invalid credentials");
+const BUSY: Reply = {
+  ...failure(503, "sign-in is busy, try again later"),
+  headers: { "Retry-After": "1" },
+};
 const MISSING_TOKEN = failure(401, "missing token");
 const INVALID_TOKEN = failure(401, "invalid token");
 
@@ -92,15 +98,17 @@ function openSession(db: Db, userId: number) {
 
 /**
  * `POST /api/auth/login`. `name` and `password` must be non-empty strings, else 400. A name that
- * `limit` blocks answers 429 with `Retry-After`. Every other request with a name of at most 100
- * characters and a password of at most 1024 counts as one attempt in `limit` before the password
- * check starts, so parallel requests cannot pass the limit. A wrong name, a wrong password, an
- * account with no password and a disabled account all answer the same 401. Success clears the
- * name in `limit` and answers 200 with the user, the role, a new token and the token's expiry.
+ * `limit` blocks answers 429 with `Retry-After`. When `checks` already holds `MAX_QUEUED_CHECKS`
+ * password checks, it answers 503 with `Retry-After`. Every other request with a name of at most
+ * 100 characters and a password of at most 1024 counts as one attempt in `limit`, then waits in
+ * `checks` for its password check. A wrong name, a wrong password, an account with no password
+ * and a disabled account all answer the same 401. Success clears the name in `limit` and answers
+ * 200 with the user, the role, a new token and the token's expiry.
  */
 export async function login(
   db: Db,
   limit: LoginLimit,
+  checks: Queue,
   body: Record<string, unknown>,
 ): Promise<Reply> {
   const { name, password } = body;
@@ -115,8 +123,9 @@ export async function login(
       headers: { "Retry-After": String(wait) },
     };
   }
+  if (checks.pending() >= MAX_QUEUED_CHECKS) return BUSY;
   limit.attempt(name);
-  const user = await checkPassword(db, name, password);
+  const user = await checks(() => checkPassword(db, name, password));
   if (!user) return INVALID_CREDENTIALS;
   limit.clear(name);
   const session = await openSession(db, user.user_id);
