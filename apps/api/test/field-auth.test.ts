@@ -194,7 +194,8 @@ describe("POST /api/auth/login", () => {
       return matches;
     });
     await rolledBack(
-      async (call) => {
+      async (call, db) => {
+        const reads = vi.spyOn(db, "select");
         const names = Array.from({ length: 10 }, (_, i) => `b16 nobody ${i}`);
         let answered = 0;
         const answers = names.map((name) =>
@@ -204,6 +205,7 @@ describe("POST /api/auth/login", () => {
           }),
         );
         await vi.waitFor(() => expect(answered).toBe(2));
+        await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(8));
         release();
         const settled = await Promise.all(answers);
         expect(settled.map((res) => res.status).sort((a, b) => a - b)).toEqual([
@@ -237,6 +239,57 @@ describe("POST /api/auth/login", () => {
       },
       { loginLimit, passwordChecks },
     );
+  });
+
+  it("gives the attempt back when opening the session throws", async () => {
+    const loginLimit = createLoginLimit({ maxAttempts: 1 });
+    await rolledBack(
+      async (call, db) => {
+        await addUser(db, "b16 field");
+        vi.spyOn(db, "transaction").mockRejectedValueOnce(new Error("insert failed"));
+        expect((await signIn(call, "b16 field")).status).toBe(500);
+        expect((await signIn(call, "b16 field")).status).toBe(200);
+      },
+      { loginLimit },
+    );
+  });
+
+  it("answers 401 and opens no session when the account is disabled or deleted during the check", async () => {
+    for (const change of ["disable", "delete"] as const) {
+      await rolledBack(async (call, db) => {
+        const id = await addUser(db, "b16 field");
+        const realCompare = bcrypt.compare;
+        vi.spyOn(bcrypt, "compare").mockImplementationOnce(async (password, hash) => {
+          const matches = await realCompare(password, hash);
+          const ofUser = eq(users.user_id, id);
+          await (change === "disable"
+            ? db.update(users).set({ is_active: false }).where(ofUser)
+            : db.delete(users).where(ofUser));
+          return matches;
+        });
+        expect(await signIn(call, "b16 field")).toMatchObject({
+          status: 401,
+          body: { error: "invalid credentials" },
+        });
+        expect(await sessionsOf(db, id)).toEqual([]);
+      });
+    }
+  });
+
+  it("answers with the role as it is when the session opens", async () => {
+    await rolledBack(async (call, db) => {
+      const id = await addUser(db, "b16 field", { role: "admin" });
+      const realCompare = bcrypt.compare;
+      vi.spyOn(bcrypt, "compare").mockImplementationOnce(async (password, hash) => {
+        const matches = await realCompare(password, hash);
+        await db.update(users).set({ role: "user" }).where(eq(users.user_id, id));
+        return matches;
+      });
+      expect(await signIn(call, "b16 field")).toMatchObject({
+        status: 200,
+        body: { role: "user" },
+      });
+    });
   });
 
   it("answers 401 and opens no session when the password changes during the check", async () => {
@@ -383,6 +436,45 @@ describe("POST /api/auth/login with committed rows", () => {
       expect(await sessionsOf(local.db, user.user_id)).toHaveLength(10);
     } finally {
       await local.db.delete(users).where(eq(users.user_id, user.user_id));
+    }
+  });
+
+  it("waits for an uncommitted password change and then opens no session", async () => {
+    const [user] = await local.db
+      .insert(users)
+      .values({
+        name: `b16 locked ${randomBytes(4).toString("hex")}`,
+        password_hash: FAST_HASH,
+        role: "user",
+      })
+      .returning({ user_id: users.user_id, name: users.name });
+    const app = createApp({ db: local.db });
+    const ofUser = eq(users.user_id, user.user_id);
+    try {
+      let answer: Promise<Response> | undefined;
+      await local.db.transaction(async (tx) => {
+        await tx
+          .update(users)
+          .set({ password_hash: bcrypt.hashSync("new-pw", 4) })
+          .where(ofUser);
+        answer = Promise.resolve(
+          app.request("/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: user.name, password: PASSWORD }),
+          }),
+        );
+        await vi.waitFor(async () => {
+          const [waiting] = await local.db.execute<{ count: number }>(
+            sql`select count(*)::int as count from pg_locks where not granted and locktype = 'transactionid'`,
+          );
+          expect(waiting.count).toBeGreaterThan(0);
+        });
+      });
+      expect((await answer)?.status).toBe(401);
+      expect(await sessionsOf(local.db, user.user_id)).toEqual([]);
+    } finally {
+      await local.db.delete(users).where(ofUser);
     }
   });
 });

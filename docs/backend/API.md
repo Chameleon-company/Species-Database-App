@@ -27,6 +27,7 @@ The **Auth** column below means:
 |---|---|
 | **Admin** | Valid admin session token required (`get_admin_user`) |
 | **Public** | No authentication performed |
+| **Field token** | A token from the Hono `POST /api/auth/login`, sent as `Authorization: Bearer <token>` |
 
 > **Note:** this table records how the API actually behaves. The admin checks added in SDA-S04 are listed route by route in [admin-route-audit.md](admin-route-audit.md). What is still open is under [Known gaps](#known-gaps).
 
@@ -38,6 +39,7 @@ The **Auth** column below means:
 |---|---|---|---|
 | POST | `/api/auth/login` | Public | Field-user login |
 | GET | `/api/auth/user-state` | Field token | Hono only. See [field sign-in](#field-sign-in-on-the-hono-api) |
+| POST | `/api/auth/logout` | Field token | Hono only. Ends the field session of the token |
 | POST | `/api/auth/admin-login` | Public | Admin login with credentials; issues access + refresh tokens |
 | POST | `/api/auth/google-admin` | Public | Admin login via Google ID token |
 | POST | `/api/auth/admin-logout` | Token in header | Revokes the current admin session |
@@ -171,7 +173,8 @@ Returns 404 if the species does not exist, and `"videos": []` if it exists but h
 | DELETE | `/api/users/<user_id>` | Admin | Delete a user |
 
 Names are unique without case, since migration 006.
-`POST /api/users` and `PUT /api/users/<user_id>` answer 409 `a user with this name already exists` for a name that another user has.
+A name that another user has gets 409 `a user with this name already exists`.
+This applies to `POST /api/users` and `PUT /api/users/<user_id>`.
 
 ## Analytics
 
@@ -573,7 +576,7 @@ The body is `{"name": "...", "password": "..."}`.
 | 401 | `{"error": "invalid credentials"}` | Wrong name, wrong password, disabled account, or an account with no password. Also for a name over 100 characters or a password over 1024 |
 | 429 | `{"error": "too many failed sign-ins, try again later"}` | The name reached the wrong-password limit. `Retry-After` gives the seconds to wait |
 | 413 | `{"error": "the JSON body is too large"}` | The body is over 1 MB |
-| 503 | `{"error": "sign-in is busy, try again later"}` | 8 sign-ins are in progress. `Retry-After` is 1. It counts no attempt |
+| 503 | `{"error": "sign-in is busy, try again later"}` | 8 password checks are in progress. `Retry-After` is 1. It counts no attempt |
 
 - The token is 43 base64url characters.
   The API stores only its SHA-256.
@@ -588,7 +591,8 @@ The body is `{"name": "...", "password": "..."}`.
 - The API runs one bcrypt compare at a time.
   A compare takes about 190 ms on a laptop.
   It gives the event loop back at least every 100 ms, as `bcryptjs` does.
-- A password change or a disable during the check gives 401 and opens no session.
+- A password change, a disable or a delete during the check gives 401 and opens no session.
+- The answer gives the role as it is when the session opens.
 
 ### `GET /api/auth/user-state`
 
@@ -659,7 +663,7 @@ That blocks every sign-in of the name for as long as the person continues.
 The user cannot sign in on a new phone, after `logout` or after the 60 days.
 A session that exists already stays valid, offline and online.
 
-A flood of sign-ins with many names gets 503 while 8 sign-ins are in progress.
+A flood of sign-ins with many names gets 503 while 8 password checks are in progress.
 During the flood, a real user can also get 503.
 
 ### Differences from Flask

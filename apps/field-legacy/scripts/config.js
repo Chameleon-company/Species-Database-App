@@ -51,7 +51,6 @@ const API_CONFIG = {
     
     // Auth endpoints
     login: '/api/auth/login',                 // User login
-    userState: '/api/auth/user-state',// Check user status
     translate: "/translate",         
   }
 }

@@ -83,12 +83,37 @@ describe("login limit", () => {
   it("takes back one attempt with refund", () => {
     const limit = createLoginLimit({ maxAttempts: 2, windowMs: 60_000, now: clock().now });
     limit.attempt("field");
-    limit.attempt("field");
-    limit.refund("field");
+    const second = limit.attempt("field");
+    limit.refund("field", second);
     expect(limit.retryAfter("field")).toBe(0);
     limit.attempt("field");
     expect(limit.retryAfter("field")).toBe(60);
-    limit.refund("other");
-    expect(limit.retryAfter("other")).toBe(0);
+  });
+
+  it("drops the window when a refund takes it to 0 attempts", () => {
+    const time = clock();
+    const limit = createLoginLimit({ maxAttempts: 2, windowMs: 60_000, now: time.now });
+    limit.refund("field", limit.attempt("field"));
+    time.advance(50_000);
+    limit.attempt("field");
+    limit.attempt("field");
+    expect(limit.retryAfter("field")).toBe(60);
+  });
+
+  it("refunds nothing when the counted window is no longer the name's window", () => {
+    const time = clock();
+    const limit = createLoginLimit({ maxAttempts: 2, windowMs: 60_000, now: time.now });
+    const stale = limit.attempt("field");
+    limit.clear("field");
+    limit.attempt("field");
+    limit.refund("field", stale);
+    limit.attempt("field");
+    expect(limit.retryAfter("field")).toBe(60);
+    const ended = limit.attempt("other");
+    time.advance(60_000);
+    limit.attempt("other");
+    limit.refund("other", ended);
+    limit.attempt("other");
+    expect(limit.retryAfter("other")).toBe(60);
   });
 });

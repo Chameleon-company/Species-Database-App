@@ -88,16 +88,17 @@ export function createPasswordChecks(maxInProgress = MAX_CHECKS_IN_PROGRESS) {
 export type PasswordChecks = ReturnType<typeof createPasswordChecks>;
 
 /**
- * Stores a new session for `user` and returns its token, which is never stored, or null. In one
- * transaction that locks the user row, it returns null when the row is gone, inactive, or holds
- * another hash than `user.password_hash`. Else it deletes the user's expired sessions, inserts
- * the new one, then deletes all but the `MAX_SESSIONS` that expire last.
+ * Stores a new session for `user` and returns its token, which is never stored, with the role
+ * and the expiry, or null. In one transaction that locks the user row, it returns null when the
+ * row is gone, inactive, or holds another hash than `user.password_hash`. Else it deletes the
+ * user's expired sessions, inserts the new one, then deletes all but the `MAX_SESSIONS` that
+ * expire last.
  */
 function openSession(db: Db, user: { user_id: number; password_hash: string }) {
   const token = randomBytes(32).toString("base64url");
   return db.transaction(async (tx) => {
     const [current] = await tx
-      .select({ password_hash: users.password_hash, is_active: users.is_active })
+      .select({ role: users.role, password_hash: users.password_hash, is_active: users.is_active })
       .from(users)
       .where(eq(users.user_id, user.user_id))
       .for("update");
@@ -121,7 +122,7 @@ function openSession(db: Db, user: { user_id: number; password_hash: string }) {
     await tx
       .delete(field_sessions)
       .where(and(ofUser, notInArray(field_sessions.token_hash, newest)));
-    return { token, expires_at: row.expires_at };
+    return { token, role: current.role, expires_at: row.expires_at };
   });
 }
 
@@ -160,9 +161,9 @@ export async function login(
     };
   }
   if (checks.busy()) return BUSY;
-  limit.attempt(name);
+  const attempt = limit.attempt(name);
   const signedIn = await verifiedSession(db, checks, name, password).catch((error: unknown) => {
-    limit.refund(name);
+    limit.refund(name, attempt);
     throw error;
   });
   if (!signedIn) return INVALID_CREDENTIALS;
@@ -171,7 +172,7 @@ export async function login(
     status: 200,
     body: {
       user_id: signedIn.user.user_id,
-      role: signedIn.user.role,
+      role: signedIn.session.role,
       token: signedIn.session.token,
       expires_at: signedIn.session.expires_at,
     },
