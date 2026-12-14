@@ -46,7 +46,6 @@ async function checkPassword(db: Db, compare: (hash: string) => Promise<boolean>
   const [user] = await db
     .select({
       user_id: users.user_id,
-      role: users.role,
       is_active: users.is_active,
       password_hash: users.password_hash,
     })
@@ -88,9 +87,9 @@ export function createPasswordChecks(maxInProgress = MAX_CHECKS_IN_PROGRESS) {
 export type PasswordChecks = ReturnType<typeof createPasswordChecks>;
 
 /**
- * Stores a new session for `user` and returns its token, which is never stored, with the role
- * and the expiry, or null. In one transaction that locks the user row, it returns null when the
- * row is gone, inactive, or holds another hash than `user.password_hash`. Else it deletes the
+ * Stores a new session for `user`, or returns null. It returns the token, the role and the
+ * expiry. The token is never stored. In one transaction that locks the user row, it returns null
+ * when the row is gone, inactive, or holds another hash than `user.password_hash`. Else it deletes the
  * user's expired sessions, inserts the new one, then deletes all but the `MAX_SESSIONS` that
  * expire last.
  */

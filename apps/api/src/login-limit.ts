@@ -9,8 +9,8 @@ type Window = { attempts: number; endsAt: number };
  *
  * The first attempt for a name opens a window of `windowMs`. Once the window holds `maxAttempts`
  * attempts, `retryAfter` returns the whole seconds left in it, and 0 at all other times.
- * `attempt` returns the window it counted in. `refund` takes back one attempt from that window
- * while it is still the name's open window, and drops it at 0 attempts. `clear` drops the name's
+ * `attempt` returns the window it counted in. `refund` takes back one attempt from that window.
+ * It does so only while that window is still the name's open window. At 0 attempts it drops it. `clear` drops the name's
  * window, after a successful sign-in. At most `maxNames` windows exist: ended windows go first, then the
  * oldest. See "Wrong-password limit" in ../../../docs/backend/API.md.
  */

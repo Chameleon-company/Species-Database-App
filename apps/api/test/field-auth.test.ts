@@ -176,7 +176,7 @@ describe("POST /api/auth/login", () => {
     );
   });
 
-  it("runs bcrypt compares one at a time, answers 503 while 8 sign-ins are in progress, and counts no attempt for a 503", async () => {
+  it("runs bcrypt compares one at a time, answers 503 while 8 password checks are in progress, and counts no attempt for a 503", async () => {
     const loginLimit = createLoginLimit({ maxAttempts: 1 });
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
