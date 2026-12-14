@@ -64,4 +64,4 @@ valid, unexpired, unrevoked admin session token in the `Authorization` header.
 
 | Method | Route | File | Current state | Question |
 |---|---|---|---|---|
-| GET | `/api/auth/user-state` | auth_authz.py | No check | Known gap in `docs/backend/API.md`: it takes `user_id` from the query string with no check, so any caller can read the `role` and `is_active` of any user. The field app uses it to check whether an account is still active, so it needs a fix that keeps offline sign-in working. |
+| GET | `/api/auth/user-state` | auth_authz.py | No check | Known gap in `docs/backend/API.md`: it takes `user_id` from the query string with no check, so any caller can read the `role` and `is_active` of any user. SDA-B16 chose the fix: the Hono route reads the caller from a field token, see "Field sign-in on the Hono API" in `docs/backend/API.md`. The Flask route stays open until someone removes or guards it. |

@@ -566,18 +566,24 @@ The body is `{"name": "...", "password": "..."}`.
 | Status | Body | When |
 |---|---|---|
 | 200 | `{"user_id", "role", "token", "expires_at"}` | The name and the password match an active account |
-| 400 | `{"error": "name and password required"}` | The name or the password is missing, empty or not a string, or the body is not JSON |
-| 401 | `{"error": "invalid credentials"}` | Wrong name, wrong password, disabled account, or an account with no password |
+| 400 | `{"error": "name and password required"}` | The name or the password is missing, empty or not a string. Also for a NUL character, a lone surrogate or a body that is not JSON |
+| 401 | `{"error": "invalid credentials"}` | Wrong name, wrong password, disabled account, or an account with no password. Also for a name over 100 characters or a password over 1024 |
 | 429 | `{"error": "too many failed sign-ins, try again later"}` | The name reached the wrong-password limit. `Retry-After` gives the seconds to wait |
+| 503 | `{"error": "sign-in is busy, try again later"}` | 8 password checks already wait. `Retry-After` is 1 |
 
 - The token is 43 base64url characters.
-  The API stores only its SHA-256, so the API cannot show the token again.
+  The API stores only its SHA-256.
+  The API cannot show the token again.
 - `expires_at` is an ISO 8601 time, 60 days after the sign-in.
 - Names match with case, as on Flask.
+  Migration 006 refuses two names that differ only in case.
 - Each user keeps at most 10 sessions.
   A sign-in deletes the user's expired sessions, then the sessions that were seen least recently.
-- Every request runs one bcrypt compare, also for a name that does not exist.
+- Each request that reaches the password check runs one bcrypt compare, also for a name that does not exist.
   The answer time does not show which names exist.
+- The API runs one password check at a time.
+  Each check takes about 190 ms on a laptop.
+  The other routes stay responsive during a flood of sign-ins.
 
 ### `GET /api/auth/user-state`
 
@@ -586,7 +592,7 @@ The body is `{"name": "...", "password": "..."}`.
 | 200 | `{"user_id", "role", "is_active": true, "expires_at"}` | The token is valid and the account is active. `expires_at` moves to 60 days from now |
 | 401 | `{"error": "missing token"}` | No `Authorization` header |
 | 401 | `{"error": "invalid token"}` | The header is not `Bearer` and a token in the issued form, or the token is unknown or expired. An expired token is deleted |
-| 401 | `{"error": "account disabled"}` | The account is disabled. The API deletes every session of the account |
+| 401 | `{"error": "account disabled"}` | The account is disabled but still holds this session. The API deletes every session of the account |
 | 403 | `{"error": "the token belongs to another user"}` | `?user_id=` is given and names another user |
 
 `?user_id=` is optional.
@@ -599,6 +605,20 @@ The token alone names the caller.
 | 200 | `{"signed_out": true}` | The session of the token is deleted. An unknown token gets the same answer |
 | 401 | `{"error": "missing token"}` or `{"error": "invalid token"}` | No header, or a header that is not `Bearer` and a token in the issued form |
 
+### How a session ends
+
+- The field app calls `logout`.
+- Nobody uses the token for 60 days.
+- The user signs in on an eleventh device, and this session was seen least recently.
+- An admin disables the account or changes its password.
+  A trigger from migration 006 deletes every session of the account at once.
+  This works for each write path, such as Flask, Hono and the SQL editor.
+- An admin deletes the account.
+
+After a disable, the next online check answers `invalid token`.
+`account disabled` comes only when a sign-in and a disable happen at the same time.
+An account that an admin enables again must sign in again.
+
 ### What the field app does
 
 1. After a sign-in, store `token` and `expires_at`.
@@ -607,16 +627,17 @@ The token alone names the caller.
 3. When the phone is online, call `user-state`.
 4. On a 401, sign out and delete the token.
 5. On a network error or a 5xx, keep the session and try again later.
-6. To sign out, call `logout` when the phone is online, and delete the token in all cases.
-
-A token that nobody uses for 60 days expires.
-The next online check then answers 401, and the user signs in again.
-An account that an admin disables and then enables again must also sign in again, because the disable deleted its sessions.
+6. On a 429 or a 503 from `login`, wait for the seconds in `Retry-After`.
+7. To sign out, call `logout` when the phone is online.
+   Delete the token in all cases.
 
 ### Wrong-password limit
 
-- The API counts failures for each name, without case, in memory.
-- After 10 failures in 15 minutes, the name gets 429 until the 15 minutes end.
+- The API counts attempts for each name, without case, in memory.
+- An attempt counts before the password check starts.
+  Parallel requests cannot pass the limit.
+- A successful sign-in clears the count of the name.
+- After 10 attempts in 15 minutes, the name gets 429 until the 15 minutes end.
 - A correct password also gets 429 while the name is blocked.
 - The API holds at most 10,000 names.
   It drops ended windows first, then the oldest.
@@ -624,21 +645,32 @@ An account that an admin disables and then enables again must also sign in again
   Render does not document a client IP header that the client cannot set.
 - A restart clears the counts.
   Render runs one instance of the API.
-- A person who knows a name can block its first sign-in for 15 minutes.
-  A signed-in field user works offline and stays signed in.
+
+A person who knows a name can send 10 wrong passwords every 15 minutes.
+That blocks every sign-in of the name for as long as the person continues.
+The user cannot sign in on a new phone, after `logout` or after the 60 days.
+A session that exists already stays valid, offline and online.
+
+A flood of sign-ins with many names gets 503 after 8 waiting checks.
+During the flood, a real user can also get 503.
 
 ### Differences from Flask
 
 - Flask login returns no token.
-- Flask answers 403 `account disabled` before it checks the password, which shows that the account exists.
-  Hono gives the same 401 as for a wrong password.
-- Flask answers 400, 401 and 403 with three texts for a failed sign-in.
-  Hono gives one 401.
+- Flask uses four answers for a failed sign-in:
+  - 401 `invalid credentials` for an unknown name
+  - 401 with a hint to use Google for an account with no password
+  - 403 `account disabled` before the password check
+  - 401 `credentials invalid` for a wrong password
+- Hono gives one 401 `invalid credentials` for all four.
+  The 403 on Flask shows that a disabled account exists.
+- Flask uses 400 only for a missing body or a missing field.
 - Flask `user-state` takes `?user_id=` with no check.
   Hono reads the caller from the token.
 - Flask has no field logout and no wrong-password limit.
-- The field app does not use Google sign-in.
-  `POST /api/auth/google-admin` is for admins only, and SDA-B05 moves it to Supabase Auth.
+- The new field app in `apps/field` does not use Google sign-in.
+  The legacy page `apps/field-legacy/login-admin.html` calls `POST /api/auth/google-admin` on Flask.
+  SDA-B05 moves admin Google sign-in to Supabase Auth, and must update that page.
 
 ## Recent additions
 
@@ -661,8 +693,10 @@ Six endpoints and one bug fix reached the `backend` branch but not `master`:
 
 Recorded so they are not mistaken for intended behaviour. All of these exist on `master` today and are **not** introduced by the pending merge:
 
-- **`GET /api/auth/user-state` on Flask takes `user_id` from the query string** with no authorisation, so any user's state can be polled.
-  The Hono route reads the caller from a token. The gap closes when the field app moves to Hono.
+- **`GET /api/auth/user-state` on Flask takes `user_id` from the query string** with no check.
+  Any caller can read the state of any user.
+  The Hono route reads the caller from a token.
+  The gap stays open until someone removes or guards the Flask route.
 
 It is listed as an open question in [admin-route-audit.md](admin-route-audit.md).
 

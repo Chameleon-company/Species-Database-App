@@ -261,19 +261,29 @@ The changelog rows stay.
 ## Applying 006
 
 006 adds `field_sessions`, which holds the field sign-in sessions of the Hono API (SDA-B16).
+It also makes `users.name` unique without case.
+It also adds a trigger on `users`.
+The trigger ends the sessions of a user after a disable or a password change.
 It changes no existing row.
 
-Apply 006 before you deploy the API that serves `/api/auth/login` on Hono.
-In the other order, every field sign-in on Hono fails with a 500.
+Apply 006 before you merge the Hono sign-in to `master`.
+Render deploys the Hono API from `master` when the checks pass.
+Without 006, every field sign-in on Hono fails with a 500.
 The Flask sign-in does not use the table.
 
 Steps:
 
-1. Run the 006 file in the SQL editor.
-2. Check that this query returns `t`:
+1. Check that this query returns no rows:
+   `select lower(name) from public.users group by 1 having count(*) > 1;`
+   A row is a name that two accounts share.
+   Rename one of the accounts first, or 006 fails.
+2. Run the 006 file in the SQL editor.
+3. Check that this query returns `t`:
    `select relrowsecurity from pg_class where oid = 'public.field_sessions'::regclass;`
-3. Check that this query returns `0`:
+4. Check that this query returns `0`:
    `select count(*) from information_schema.role_table_grants where table_name = 'field_sessions' and grantee in ('anon', 'authenticated');`
+5. Check that this query returns `1`:
+   `select count(*) from pg_trigger where tgname = 'users_end_field_sessions';`
 
 To roll back, deploy the API without the Hono sign-in first, then run the 006 rollback.
 The rollback deletes every field session.
@@ -287,7 +297,7 @@ Each field user then signs in again online.
 | 002 | Enable RLS on every public table and revoke `anon` and `authenticated` access in `public` | 2026-11-14 | not yet |
 | 003 | Merge the orphan `species_tet` rows and require an English row for each Tetum row | 2026-11-14. Dev rolled back an earlier draft of 003 first | not yet |
 | 004 | Record species and media changes in `changelog` with triggers | not yet | not yet |
-| 006 | Add `field_sessions` for the Hono field sign-in. 005 is SDA-B05 | not yet | not yet |
+| 006 | Add `field_sessions` for the Hono field sign-in, a unique index on `lower(name)` and a trigger that ends sessions. 005 is SDA-B05 | not yet | not yet |
 
 Snapshot matches with prod, newest last.
 Add a line each time you match `TableSchema.sql` to prod again.
