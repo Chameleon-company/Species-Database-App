@@ -75,6 +75,13 @@ class _Table:
         name = (self._payload or {}).get("name")
         if self.name != "users" or name is None:
             return
+        if len(name) > 100:
+            raise APIError({
+                "code": "22001",
+                "message": "value too long for type character varying(100)",
+                "details": None,
+                "hint": None,
+            })
         if any(r.get("name", "").lower() == name.lower() for r in rows if r not in skip):
             raise APIError({
                 "code": "23505",
@@ -295,6 +302,25 @@ class TestDuplicateUserName(unittest.TestCase):
         self.assertEqual(resp.status_code, 409)
         self.assertEqual(resp.get_json(), {"error": "a user with this name already exists"})
         self.assertEqual(FAKE.data["users"][1]["name"], "Existing Person")
+
+    def test_other_database_errors_are_not_409(self):
+        long_name = "n" * 101
+        created = self.client.post("/api/users", headers=VALID,
+                                   json={"name": long_name, "role": "user", "password": "pw"})
+        self.assertEqual(created.status_code, 500)
+        renamed = self.client.put("/api/users/7", headers=VALID, json={"name": long_name})
+        self.assertEqual(renamed.status_code, 500)
+        self.assertNotIn(b"already exists", created.data + renamed.data)
+
+
+class TestFlaskUserStateIsGone(unittest.TestCase):
+    """SDA-B16: the Hono API serves user-state with a token check."""
+
+    def test_user_state_is_not_served(self):
+        _reset()
+        resp = FLASK_APP.test_client().get("/api/auth/user-state?user_id=7")
+        self.assertEqual(resp.status_code, 404)
+        self.assertNotIn(b"is_active", resp.data)
 
 
 SPECIES_ADMIN_ROUTES = [
