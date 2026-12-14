@@ -3,7 +3,14 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 const pulled = new URL("../apps/api/.drizzle-pull/", import.meta.url);
 const target = new URL("../apps/api/src/db/schema.ts", import.meta.url);
 
-const schema = readFileSync(new URL("schema.ts", pulled), "utf8");
+/**
+ * The pulled schema, with `(table) =>` turned into `() =>` where the extra config never reads
+ * `table`, as for an index on an expression. Each config ends at the next `\n]);`.
+ */
+const schema = readFileSync(new URL("schema.ts", pulled), "utf8").replace(
+  /\(table\) =>([\s\S]*?\n\]\);)/g,
+  (whole, rest) => (rest.includes("table.") ? whole : `() =>${rest}`),
+);
 mkdirSync(new URL(".", target), { recursive: true });
 writeFileSync(
   target,

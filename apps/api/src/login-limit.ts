@@ -8,8 +8,8 @@ type Window = { attempts: number; endsAt: number };
  * Wrong-password limit per sign-in name, held in memory. Names match without case.
  *
  * The first attempt for a name opens a window of `windowMs`. Once the window holds `maxAttempts`
- * attempts, `retryAfter` returns the whole seconds left in it, and 0 at all other times. `clear`
- * drops the name's window, after a successful sign-in. At most `maxNames` windows exist: ended windows go first, then the
+ * attempts, `retryAfter` returns the whole seconds left in it, and 0 at all other times. `refund`
+ * takes back one attempt. `clear` drops the name's window, after a successful sign-in. At most `maxNames` windows exist: ended windows go first, then the
  * oldest. See "Wrong-password limit" in ../../../docs/backend/API.md.
  */
 export function createLoginLimit({
@@ -52,6 +52,13 @@ export function createLoginLimit({
       }
       if (windows.size >= maxNames) makeRoom();
       windows.set(key, { attempts: 1, endsAt: now() + windowMs });
+    },
+    refund(name: string) {
+      const key = keyOf(name);
+      const window = open(key);
+      if (!window) return;
+      window.attempts -= 1;
+      if (window.attempts <= 0) windows.delete(key);
     },
     clear(name: string) {
       windows.delete(keyOf(name));

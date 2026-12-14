@@ -160,7 +160,6 @@ CREATE TABLE IF NOT EXISTS public.field_sessions (
     token_hash TEXT PRIMARY KEY,
     user_id INT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     expires_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT field_sessions_token_hash_check
       CHECK (token_hash ~ '^[0-9a-f]{64}$'),

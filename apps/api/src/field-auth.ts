@@ -5,13 +5,13 @@ import type { Db } from "./db.ts";
 import { field_sessions, users } from "./db/schema.ts";
 import { failure, fits, isText, type Reply } from "./json.ts";
 import type { LoginLimit } from "./login-limit.ts";
-import type { Queue } from "./upload.ts";
+import { createQueue } from "./upload.ts";
 
 const SESSION_IDLE = sql`interval '60 days'`;
 const MAX_SESSIONS = 10;
 const MAX_PASSWORD_LENGTH = 1024;
 const NAME_LENGTH = 100;
-const MAX_QUEUED_CHECKS = 8;
+const MAX_CHECKS_IN_PROGRESS = 8;
 const BCRYPT_HASH = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
 
 /** A cost-12 bcrypt hash of a discarded random secret. Nothing matches it. */
@@ -37,12 +37,12 @@ export function bearerToken(authorization: string) {
 }
 
 /**
- * The active user named `name` whose bcrypt hash matches `password`, or null. Names match with
- * case, as in Flask. Every call runs one bcrypt compare. A missing user and a missing or
- * malformed hash compare against `DUMMY_HASH`, which has the cost of the production hashes (12).
- * A disabled user compares against its own hash.
+ * The active user named `name` whose bcrypt hash matches `password`, with that hash, or null.
+ * Names match with case, as in Flask. Every call runs one bcrypt compare through `compare`. A
+ * missing user and a missing or malformed hash compare against `DUMMY_HASH`, which has the cost
+ * of the production hashes (12). A disabled user compares against its own hash.
  */
-async function checkPassword(db: Db, name: string, password: string) {
+async function checkPassword(db: Db, compare: (hash: string) => Promise<boolean>, name: string) {
   const [user] = await db
     .select({
       user_id: users.user_id,
@@ -56,30 +56,59 @@ async function checkPassword(db: Db, name: string, password: string) {
     .limit(1);
   const hash =
     user?.password_hash && BCRYPT_HASH.test(user.password_hash) ? user.password_hash : null;
-  const matches = await bcrypt.compare(password, hash ?? DUMMY_HASH);
-  return matches && hash && user.is_active === true ? user : null;
+  const matches = await compare(hash ?? DUMMY_HASH);
+  return matches && hash && user.is_active === true ? { ...user, password_hash: hash } : null;
 }
 
 /**
- * Stores a new session for `userId` and returns its token, which is never stored. In one
- * transaction that locks the user row, so sign-ins of one user run one after another, it deletes
- * the user's expired sessions, then all but the `MAX_SESSIONS` most recently seen.
+ * Password checks of field sign-in. `check` reads the user, then waits in one queue for its
+ * bcrypt compare, so compares run one at a time. `busy()` is true while `maxInProgress` checks
+ * are in progress, from the user read to the end of the compare.
  */
-function openSession(db: Db, userId: number) {
+export function createPasswordChecks(maxInProgress = MAX_CHECKS_IN_PROGRESS) {
+  const compares = createQueue();
+  let inProgress = 0;
+  return {
+    busy: () => inProgress >= maxInProgress,
+    async check(db: Db, name: string, password: string) {
+      inProgress += 1;
+      try {
+        return await checkPassword(
+          db,
+          (hash) => compares(() => bcrypt.compare(password, hash)),
+          name,
+        );
+      } finally {
+        inProgress -= 1;
+      }
+    },
+  };
+}
+
+export type PasswordChecks = ReturnType<typeof createPasswordChecks>;
+
+/**
+ * Stores a new session for `user` and returns its token, which is never stored, or null. In one
+ * transaction that locks the user row, it returns null when the row is gone, inactive, or holds
+ * another hash than `user.password_hash`. Else it deletes the user's expired sessions, inserts
+ * the new one, then deletes all but the `MAX_SESSIONS` that expire last.
+ */
+function openSession(db: Db, user: { user_id: number; password_hash: string }) {
   const token = randomBytes(32).toString("base64url");
   return db.transaction(async (tx) => {
-    await tx
-      .select({ user_id: users.user_id })
+    const [current] = await tx
+      .select({ password_hash: users.password_hash, is_active: users.is_active })
       .from(users)
-      .where(eq(users.user_id, userId))
+      .where(eq(users.user_id, user.user_id))
       .for("update");
-    const ofUser = eq(field_sessions.user_id, userId);
+    if (current?.is_active !== true || current.password_hash !== user.password_hash) return null;
+    const ofUser = eq(field_sessions.user_id, user.user_id);
     await tx.delete(field_sessions).where(and(ofUser, lte(field_sessions.expires_at, sql`now()`)));
     const [row] = await tx
       .insert(field_sessions)
       .values({
         token_hash: hashToken(token),
-        user_id: userId,
+        user_id: user.user_id,
         expires_at: sql`now() + ${SESSION_IDLE}`,
       })
       .returning({ expires_at: isoExpiry });
@@ -87,7 +116,7 @@ function openSession(db: Db, userId: number) {
       .select({ token_hash: field_sessions.token_hash })
       .from(field_sessions)
       .where(ofUser)
-      .orderBy(desc(field_sessions.last_seen_at), desc(field_sessions.created_at))
+      .orderBy(desc(field_sessions.expires_at), desc(field_sessions.created_at))
       .limit(MAX_SESSIONS);
     await tx
       .delete(field_sessions)
@@ -96,19 +125,26 @@ function openSession(db: Db, userId: number) {
   });
 }
 
+/** The user and a new session when `password` is right for `name` and stays right. Else null. */
+async function verifiedSession(db: Db, checks: PasswordChecks, name: string, password: string) {
+  const user = await checks.check(db, name, password);
+  const session = user && (await openSession(db, user));
+  return session ? { user, session } : null;
+}
+
 /**
  * `POST /api/auth/login`. `name` and `password` must be non-empty strings, else 400. A name that
- * `limit` blocks answers 429 with `Retry-After`. When `checks` already holds `MAX_QUEUED_CHECKS`
- * password checks, it answers 503 with `Retry-After`. Every other request with a name of at most
- * 100 characters and a password of at most 1024 counts as one attempt in `limit`, then waits in
- * `checks` for its password check. A wrong name, a wrong password, an account with no password
- * and a disabled account all answer the same 401. Success clears the name in `limit` and answers
- * 200 with the user, the role, a new token and the token's expiry.
+ * `limit` blocks answers 429 with `Retry-After`. While `checks` is busy, it answers 503 with
+ * `Retry-After`. Every other request with a name of at most 100 characters and a password of at
+ * most 1024 counts as one attempt in `limit` before its password check. A check that throws
+ * gives the attempt back. A wrong name, a wrong password, an account with no password and a
+ * disabled account all answer the same 401, as does a password change during the check. Success
+ * clears the name in `limit` and answers 200 with the user, the role, a new token and its expiry.
  */
 export async function login(
   db: Db,
   limit: LoginLimit,
-  checks: Queue,
+  checks: PasswordChecks,
   body: Record<string, unknown>,
 ): Promise<Reply> {
   const { name, password } = body;
@@ -123,19 +159,21 @@ export async function login(
       headers: { "Retry-After": String(wait) },
     };
   }
-  if (checks.pending() >= MAX_QUEUED_CHECKS) return BUSY;
+  if (checks.busy()) return BUSY;
   limit.attempt(name);
-  const user = await checks(() => checkPassword(db, name, password));
-  if (!user) return INVALID_CREDENTIALS;
+  const signedIn = await verifiedSession(db, checks, name, password).catch((error: unknown) => {
+    limit.refund(name);
+    throw error;
+  });
+  if (!signedIn) return INVALID_CREDENTIALS;
   limit.clear(name);
-  const session = await openSession(db, user.user_id);
   return {
     status: 200,
     body: {
-      user_id: user.user_id,
-      role: user.role,
-      token: session.token,
-      expires_at: session.expires_at,
+      user_id: signedIn.user.user_id,
+      role: signedIn.user.role,
+      token: signedIn.session.token,
+      expires_at: signedIn.session.expires_at,
     },
   };
 }
@@ -176,7 +214,7 @@ export async function userState(
   }
   const [renewed] = await db
     .update(field_sessions)
-    .set({ last_seen_at: sql`now()`, expires_at: sql`now() + ${SESSION_IDLE}` })
+    .set({ expires_at: sql`now() + ${SESSION_IDLE}` })
     .where(byToken)
     .returning({ expires_at: isoExpiry });
   if (!renewed) return INVALID_TOKEN;

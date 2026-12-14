@@ -79,4 +79,16 @@ describe("login limit", () => {
     expect(limit.retryAfter("new")).toBeGreaterThan(0);
     expect(limit.retryAfter("newest")).toBeGreaterThan(0);
   });
+
+  it("takes back one attempt with refund", () => {
+    const limit = createLoginLimit({ maxAttempts: 2, windowMs: 60_000, now: clock().now });
+    limit.attempt("field");
+    limit.attempt("field");
+    limit.refund("field");
+    expect(limit.retryAfter("field")).toBe(0);
+    limit.attempt("field");
+    expect(limit.retryAfter("field")).toBe(60);
+    limit.refund("other");
+    expect(limit.retryAfter("other")).toBe(0);
+  });
 });

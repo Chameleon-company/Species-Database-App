@@ -5,9 +5,8 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import type { Db } from "../src/db.ts";
 import { field_sessions, users } from "../src/db/schema.ts";
-import { hashToken } from "../src/field-auth.ts";
+import { createPasswordChecks, hashToken, type PasswordChecks } from "../src/field-auth.ts";
 import { createLoginLimit, type LoginLimit } from "../src/login-limit.ts";
-import { createQueue, type Queue } from "../src/upload.ts";
 import { createLocalDb } from "./local-db.ts";
 
 const local = createLocalDb();
@@ -31,7 +30,7 @@ type Call = (
 /** Runs `work` on an app whose database is one transaction on the local stack, then rolls it back. */
 async function rolledBack(
   work: (call: Call, db: Db) => Promise<void>,
-  options: { loginLimit?: LoginLimit; passwordChecks?: Queue } = {},
+  options: { loginLimit?: LoginLimit; passwordChecks?: PasswordChecks } = {},
 ) {
   const run = local.db.transaction(async (tx) => {
     const db = tx as unknown as Db;
@@ -177,8 +176,8 @@ describe("POST /api/auth/login", () => {
     );
   });
 
-  it("runs password checks one at a time and answers 503 when 8 already wait", async () => {
-    const passwordChecks = createQueue();
+  it("runs bcrypt compares one at a time, answers 503 while 8 sign-ins are in progress, and counts no attempt for a 503", async () => {
+    const loginLimit = createLoginLimit({ maxAttempts: 1 });
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -196,22 +195,68 @@ describe("POST /api/auth/login", () => {
     });
     await rolledBack(
       async (call) => {
-        const answers = Array.from({ length: 10 }, (_, i) => signIn(call, `b16 nobody ${i}`));
-        await vi.waitFor(() => expect(passwordChecks.pending()).toBe(8));
+        const names = Array.from({ length: 10 }, (_, i) => `b16 nobody ${i}`);
+        let answered = 0;
+        const answers = names.map((name) =>
+          signIn(call, name).then((res) => {
+            answered += 1;
+            return res;
+          }),
+        );
+        await vi.waitFor(() => expect(answered).toBe(2));
         release();
         const settled = await Promise.all(answers);
-        const busy = settled.filter((res) => res.status === 503);
         expect(settled.map((res) => res.status).sort((a, b) => a - b)).toEqual([
           ...Array(8).fill(401),
           503,
           503,
         ]);
-        expect(busy[0].headers.get("Retry-After")).toBe("1");
-        expect(passwordChecks.pending()).toBe(0);
         expect(mostAtOnce).toBe(1);
+        settled.forEach((res, i) => {
+          if (res.status === 503) {
+            expect(res.headers.get("Retry-After")).toBe("1");
+            expect(loginLimit.retryAfter(names[i])).toBe(0);
+          } else {
+            expect(loginLimit.retryAfter(names[i])).toBeGreaterThan(0);
+          }
+        });
       },
-      { passwordChecks },
+      { loginLimit },
     );
+  });
+
+  it("gives the attempt back and frees the slot when a password check throws", async () => {
+    const loginLimit = createLoginLimit({ maxAttempts: 1 });
+    const passwordChecks = createPasswordChecks(1);
+    await rolledBack(
+      async (call, db) => {
+        await addUser(db, "b16 field");
+        vi.spyOn(bcrypt, "compare").mockRejectedValueOnce(new Error("compare failed"));
+        expect((await signIn(call, "b16 field")).status).toBe(500);
+        expect((await signIn(call, "b16 field")).status).toBe(200);
+      },
+      { loginLimit, passwordChecks },
+    );
+  });
+
+  it("answers 401 and opens no session when the password changes during the check", async () => {
+    await rolledBack(async (call, db) => {
+      const id = await addUser(db, "b16 field");
+      const realCompare = bcrypt.compare;
+      vi.spyOn(bcrypt, "compare").mockImplementation(async (password, hash) => {
+        const matches = await realCompare(password, hash);
+        await db
+          .update(users)
+          .set({ password_hash: bcrypt.hashSync("new-pw", 4) })
+          .where(eq(users.user_id, id));
+        return matches;
+      });
+      expect(await signIn(call, "b16 field")).toMatchObject({
+        status: 401,
+        body: { error: "invalid credentials" },
+      });
+      expect(await sessionsOf(db, id)).toEqual([]);
+    });
   });
 
   it("runs one bcrypt compare at cost 12 for an unknown name, an account with no password and a malformed hash", async () => {
@@ -280,7 +325,7 @@ describe("POST /api/auth/login", () => {
     );
   });
 
-  it("keeps the 10 most recent sessions of a user and drops expired ones", async () => {
+  it("keeps the 10 sessions that expire last and drops expired ones", async () => {
     await rolledBack(async (call, db) => {
       const id = await addUser(db, "b16 field");
       await db.insert(field_sessions).values({
@@ -292,8 +337,7 @@ describe("POST /api/auth/login", () => {
         await db.insert(field_sessions).values({
           token_hash: i.toString(16).padStart(64, "0"),
           user_id: id,
-          last_seen_at: sql`now() - make_interval(days => ${20 - i})`,
-          expires_at: sql`now() + interval '1 day'`,
+          expires_at: sql`now() + make_interval(days => ${i + 1})`,
         });
       }
       const res = await signIn(call, "b16 field");
@@ -304,6 +348,42 @@ describe("POST /api/auth/login", () => {
       expect(kept).not.toContain("0".repeat(64));
       expect(kept).not.toContain("1".padStart(64, "0"));
     });
+  });
+});
+
+describe("POST /api/auth/login with committed rows", () => {
+  it("keeps at most 10 sessions when sign-ins of one user run at the same time", async () => {
+    const [user] = await local.db
+      .insert(users)
+      .values({
+        name: `b16 parallel ${randomBytes(4).toString("hex")}`,
+        password_hash: FAST_HASH,
+        role: "user",
+      })
+      .returning({ user_id: users.user_id, name: users.name });
+    try {
+      await local.db.insert(field_sessions).values(
+        Array.from({ length: 10 }, () => ({
+          token_hash: hashToken(randomBytes(32).toString("base64url")),
+          user_id: user.user_id,
+          expires_at: sql`now() + interval '1 day'`,
+        })),
+      );
+      const app = createApp({ db: local.db });
+      const answers = await Promise.all(
+        Array.from({ length: 6 }, async () =>
+          app.request("/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: user.name, password: PASSWORD }),
+          }),
+        ),
+      );
+      expect(answers.map((res) => res.status)).toEqual(Array(6).fill(200));
+      expect(await sessionsOf(local.db, user.user_id)).toHaveLength(10);
+    } finally {
+      await local.db.delete(users).where(eq(users.user_id, user.user_id));
+    }
   });
 });
 
@@ -349,23 +429,6 @@ describe("GET /api/auth/user-state", () => {
         .from(field_sessions)
         .where(eq(field_sessions.user_id, id));
       expect(Number(stored.days)).toBeCloseTo(60, 1);
-    });
-  });
-
-  it("records the time of each check in last_seen_at", async () => {
-    await rolledBack(async (call, db) => {
-      const id = await addUser(db, "b16 field");
-      const token = String((await signIn(call, "b16 field")).body.token);
-      await db
-        .update(field_sessions)
-        .set({ last_seen_at: sql`now() - interval '5 days'` })
-        .where(eq(field_sessions.user_id, id));
-      expect((await call("GET", "/api/auth/user-state", { token })).status).toBe(200);
-      const [stored] = await db
-        .select({ seen_now: sql<boolean>`${field_sessions.last_seen_at} = now()` })
-        .from(field_sessions)
-        .where(eq(field_sessions.user_id, id));
-      expect(stored.seen_now).toBe(true);
     });
   });
 
