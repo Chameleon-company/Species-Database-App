@@ -258,6 +258,27 @@ PostgreSQL then cancels one of the two, and that write fails with an error.
 To roll back, deploy the API that writes the changelog first, then run the 004 rollback.
 The changelog rows stay.
 
+## Applying 006
+
+006 adds `field_sessions`, which holds the field sign-in sessions of the Hono API (SDA-B16).
+It changes no existing row.
+
+Apply 006 before you deploy the API that serves `/api/auth/login` on Hono.
+In the other order, every field sign-in on Hono fails with a 500.
+The Flask sign-in does not use the table.
+
+Steps:
+
+1. Run the 006 file in the SQL editor.
+2. Check that this query returns `t`:
+   `select relrowsecurity from pg_class where oid = 'public.field_sessions'::regclass;`
+3. Check that this query returns `0`:
+   `select count(*) from information_schema.role_table_grants where table_name = 'field_sessions' and grantee in ('anon', 'authenticated');`
+
+To roll back, deploy the API without the Hono sign-in first, then run the 006 rollback.
+The rollback deletes every field session.
+Each field user then signs in again online.
+
 ## Migration log
 
 | # | Description | Applied to dev | Applied to shared/prod |
@@ -266,6 +287,7 @@ The changelog rows stay.
 | 002 | Enable RLS on every public table and revoke `anon` and `authenticated` access in `public` | 2026-11-14 | not yet |
 | 003 | Merge the orphan `species_tet` rows and require an English row for each Tetum row | 2026-11-14. Dev rolled back an earlier draft of 003 first | not yet |
 | 004 | Record species and media changes in `changelog` with triggers | not yet | not yet |
+| 006 | Add `field_sessions` for the Hono field sign-in. 005 is SDA-B05 | not yet | not yet |
 
 Snapshot matches with prod, newest last.
 Add a line each time you match `TableSchema.sql` to prod again.

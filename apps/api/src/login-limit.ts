@@ -10,7 +10,7 @@ type Window = { failures: number; endsAt: number };
  * The first failure for a name opens a window of `windowMs`. Once the window holds `maxFailures`
  * failures, `retryAfter` returns the whole seconds left in it, and 0 at all other times. `clear`
  * drops the name's window. At most `maxNames` windows exist: ended windows go first, then the
- * oldest. See "Field sign-in" in ../../../docs/backend/API.md.
+ * oldest. See "Wrong-password limit" in ../../../docs/backend/API.md.
  */
 export function createLoginLimit({
   now = Date.now,
