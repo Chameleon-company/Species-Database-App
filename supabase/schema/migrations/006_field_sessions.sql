@@ -15,6 +15,11 @@
 --       expires_at    the API moves it forward on each user-state call.
 --   - RLS is on, and anon and authenticated have no access. Only the API, as
 --     the database owner, reads and writes the table.
+--   - Adds a unique index on lower(name) in public.users. Sign-in finds one
+--     account for each name, and two names that differ only in case are one
+--     name. It fails if two users already share a name. See README.md.
+--   - Adds the trigger users_end_field_sessions. It deletes a user's sessions
+--     when is_active changes from true, or when password_hash changes.
 -- It changes no existing row.
 --
 -- Idempotent. Apply it BEFORE deploying the API code that serves
@@ -41,5 +46,27 @@ CREATE INDEX IF NOT EXISTS field_sessions_user_id_idx ON public.field_sessions (
 
 ALTER TABLE public.field_sessions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.field_sessions FROM anon, authenticated;
+
+CREATE UNIQUE INDEX IF NOT EXISTS users_name_lower_key ON public.users (lower(name));
+
+CREATE OR REPLACE FUNCTION public.end_field_sessions()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+    DELETE FROM public.field_sessions WHERE user_id = NEW.user_id;
+    RETURN NULL;
+END $$;
+
+REVOKE EXECUTE ON FUNCTION public.end_field_sessions() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE TRIGGER users_end_field_sessions
+    AFTER UPDATE OF is_active, password_hash ON public.users
+    FOR EACH ROW
+    WHEN ((OLD.is_active IS TRUE AND NEW.is_active IS NOT TRUE)
+          OR OLD.password_hash IS DISTINCT FROM NEW.password_hash)
+    EXECUTE FUNCTION public.end_field_sessions();
 
 COMMIT;

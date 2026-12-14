@@ -173,6 +173,31 @@ CREATE INDEX IF NOT EXISTS field_sessions_user_id_idx ON public.field_sessions (
 ALTER TABLE public.field_sessions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.field_sessions FROM anon, authenticated;
 
+-- One account for each name, without case, and a disable or a password change
+-- ends the field sessions. Existing databases get this from
+-- supabase/schema/migrations/006_field_sessions.sql.
+CREATE UNIQUE INDEX IF NOT EXISTS users_name_lower_key ON public.users (lower(name));
+
+CREATE OR REPLACE FUNCTION public.end_field_sessions()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+    DELETE FROM public.field_sessions WHERE user_id = NEW.user_id;
+    RETURN NULL;
+END $$;
+
+REVOKE EXECUTE ON FUNCTION public.end_field_sessions() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE TRIGGER users_end_field_sessions
+    AFTER UPDATE OF is_active, password_hash ON public.users
+    FOR EACH ROW
+    WHEN ((OLD.is_active IS TRUE AND NEW.is_active IS NOT TRUE)
+          OR OLD.password_hash IS DISTINCT FROM NEW.password_hash)
+    EXECUTE FUNCTION public.end_field_sessions();
+
 -- Row level security and client-role access. Existing databases get this from
 -- supabase/schema/migrations/002_enable_rls_and_revoke_client_roles.sql.
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -331,13 +332,33 @@ describe("GET /api/auth/user-state", () => {
     });
   });
 
-  it("answers 401 for a disabled account and deletes all its sessions", async () => {
+  it("ends every session when an admin disables the account or changes its password", async () => {
+    for (const change of [{ is_active: false }, { password_hash: bcrypt.hashSync("new-pw", 4) }]) {
+      await rolledBack(async (call, db) => {
+        const id = await addUser(db, "b16 field");
+        const token = String((await signIn(call, "b16 field")).body.token);
+        await db.update(users).set(change).where(eq(users.user_id, id));
+        expect(await sessionsOf(db, id)).toEqual([]);
+        expect(await call("GET", "/api/auth/user-state", { token })).toMatchObject({
+          status: 401,
+          body: { error: "invalid token" },
+        });
+      });
+    }
+  });
+
+  it("answers 401 for a disabled account that still holds a session, and deletes all its sessions", async () => {
     await rolledBack(async (call, db) => {
-      const id = await addUser(db, "b16 field");
-      const token = String((await signIn(call, "b16 field")).body.token);
-      await signIn(call, "b16 field");
-      await db.update(users).set({ is_active: false }).where(eq(users.user_id, id));
-      expect(await call("GET", "/api/auth/user-state", { token })).toMatchObject({
+      const id = await addUser(db, "b16 field", { is_active: false });
+      const tokens = [randomBytes(32).toString("base64url"), randomBytes(32).toString("base64url")];
+      await db.insert(field_sessions).values(
+        tokens.map((token) => ({
+          token_hash: hashToken(token),
+          user_id: id,
+          expires_at: sql`now() + interval '1 day'`,
+        })),
+      );
+      expect(await call("GET", "/api/auth/user-state", { token: tokens[0] })).toMatchObject({
         status: 401,
         body: { error: "account disabled" },
       });

@@ -10,6 +10,7 @@ import socket
 from urllib.parse import urlparse, urljoin
 from uploader import process_file, translate_to_tetum
 from supabase import create_client, Client
+from postgrest.exceptions import APIError
 from flask_cors import CORS
 from flask import render_template
 import os
@@ -1154,6 +1155,10 @@ def analytics_users():
         return jsonify({"error": str(e)}), 500
 
 # User Management Endpoints
+# SDA-B16: migration 006 makes user names unique without case.
+UNIQUE_VIOLATION = "23505"
+DUPLICATE_NAME = "a user with this name already exists"
+
 @app.route("/api/users", methods=["POST"])
 def create_user():
     admin_id, err = get_admin_user(supabase)
@@ -1208,6 +1213,11 @@ def create_user():
     # Insert into database with robust error handling
     try:
         res = supabase.table("users").insert(user).execute()
+    except APIError as e:
+        if e.code == UNIQUE_VIOLATION:
+            return jsonify({"error": DUPLICATE_NAME}), 409
+        app.logger.exception("Supabase insert threw an exception")
+        return jsonify({"error": "Database insertion error", "detail": str(e)}), 500
     except Exception as e:
         app.logger.exception("Supabase insert threw an exception")
         return jsonify({"error": "Database insertion error", "detail": str(e)}), 500
@@ -1277,10 +1287,15 @@ def update_user(user_id):
 
     update_data = {k: v for k, v in update_data.items() if v is not None}
 
-    res = supabase.table("users") \
-        .update(update_data) \
-        .eq("user_id", user_id) \
-        .execute()
+    try:
+        res = supabase.table("users") \
+            .update(update_data) \
+            .eq("user_id", user_id) \
+            .execute()
+    except APIError as e:
+        if e.code == UNIQUE_VIOLATION:
+            return jsonify({"error": DUPLICATE_NAME}), 409
+        raise
 
     return jsonify(res.data), 200
 

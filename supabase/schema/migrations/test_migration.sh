@@ -483,9 +483,27 @@ check_006() {
         || fail "deleting a user left its field sessions"
     ok "deleting a user deletes its field sessions"
 
+    local kept; kept=$(pgq -d "$DB" -c "BEGIN" -c "UPDATE users SET role = role, is_active = true WHERE user_id = 1" -c "SELECT count(*) FROM field_sessions" -c "ROLLBACK")
+    [ "$kept" = "1" ] || fail "an update that changes neither is_active nor password_hash ended the sessions"
+    for change in "is_active = false" "password_hash = 'changed'"; do
+        [ "$(pgq -d "$DB" -c "BEGIN" -c "UPDATE users SET $change WHERE user_id = 1" -c "SELECT count(*) FROM field_sessions" -c "ROLLBACK")" = "0" ] \
+            || fail "UPDATE users SET $change left the field sessions"
+    done
+    pg -d "$DB" -c "CREATE ROLE b16_writer NOLOGIN BYPASSRLS; GRANT SELECT, UPDATE ON users TO b16_writer;" || fail "create a writer role"
+    [ "$(pgq -d "$DB" -c "BEGIN" -c "SET LOCAL ROLE b16_writer" -c "UPDATE users SET is_active = false WHERE user_id = 1" -c "RESET ROLE" -c "SELECT count(*) FROM field_sessions" -c "ROLLBACK")" = "0" ] \
+        || fail "a writer with no access to field_sessions could not end the sessions"
+    pg -d "$DB" -c "REVOKE ALL ON users FROM b16_writer; DROP ROLE b16_writer;" || fail "drop the writer role"
+    ok "a disable or a password change ends the field sessions, also for a writer with no access to the table"
+
+    out=$(pg -d "$DB" -v VERBOSITY=verbose -c "INSERT INTO users (name, role) VALUES ('ADMIN', 'user');" 2>&1)
+    [[ "$out" == *23505* ]] || fail "users accepted a name that differs from another only in case: $out"
+    ok "users.name is unique without case"
+
     step "006 - rollback"
     apply "$MIG/006_field_sessions.rollback.sql"
     [ "$(field_sessions_exists)" = "0" ] || fail "rollback left field_sessions"
+    [ "$(pgq -d "$DB" -c "SELECT count(*) FROM pg_trigger WHERE tgname = 'users_end_field_sessions'")" = "0" ] || fail "rollback left the trigger"
+    [ "$(pgq -d "$DB" -c "SELECT count(*) FROM pg_class WHERE oid = to_regclass('public.users_name_lower_key')")" = "0" ] || fail "rollback left the name index"
     apply "$MIG/006_field_sessions.rollback.sql"
     same_rows_as "$before" || fail "rows differ from the state before 006"
     ok "rollback drops field_sessions, is a no-op on re-run and restores every row exactly"
