@@ -451,6 +451,67 @@ check_004() {
     ok "the second writer waits, then takes the next version"
 }
 
+field_sessions_exists() {
+    pgq -d "$DB" -c "SELECT count(*) FROM pg_class WHERE oid = to_regclass('public.field_sessions');"
+}
+
+check_006() {
+    [ "$(field_sessions_exists)" = "0" ] || fail "field_sessions exists before 006"
+    local before; before=$(fingerprint)
+
+    step "006 - apply"
+    apply "$MIG/006_field_sessions.sql"
+    [ "$(field_sessions_exists)" = "1" ] || fail "006 did not create field_sessions"
+    [ "$(rls_on field_sessions)" = "t" ] || fail "RLS is off for field_sessions"
+    denied anon "SELECT * FROM public.field_sessions" || fail "anon can read field_sessions"
+    denied authenticated "SELECT * FROM public.field_sessions" || fail "authenticated can read field_sessions"
+    same_rows_as "$before" || fail "applying 006 changed rows"
+    ok "field_sessions created with RLS on, closed to anon and authenticated, and no row changed"
+
+    apply "$MIG/006_field_sessions.sql"
+    [ "$(field_sessions_exists)" = "1" ] || fail "re-applying 006 lost field_sessions"
+    ok "re-apply is a no-op"
+
+    local hash; hash=$(printf 'a%.0s' $(seq 64))
+    pg -d "$DB" -c "INSERT INTO field_sessions (token_hash, user_id, expires_at) VALUES ('$hash', 1, now() + interval '60 days');" \
+        || fail "insert a session"
+    local out; out=$(pg -d "$DB" -v VERBOSITY=verbose -c "INSERT INTO field_sessions (token_hash, user_id, expires_at) VALUES ('not-a-hash', 1, now());" 2>&1)
+    [[ "$out" == *23514* ]] || fail "token_hash accepted a value that is not 64 hex characters: $out"
+    ok "token_hash accepts only 64 lower-case hex characters"
+
+    [ "$(pgq -d "$DB" -c "BEGIN" -c "DELETE FROM users WHERE user_id = 1" -c "SELECT count(*) FROM field_sessions" -c "ROLLBACK")" = "0" ] \
+        || fail "deleting a user left its field sessions"
+    ok "deleting a user deletes its field sessions"
+
+    local kept; kept=$(pgq -d "$DB" -c "BEGIN" -c "UPDATE users SET role = role, is_active = true WHERE user_id = 1" -c "SELECT count(*) FROM field_sessions" -c "ROLLBACK")
+    [ "$kept" = "1" ] || fail "an update that changes neither is_active nor password_hash ended the sessions"
+    for change in "is_active = false" "password_hash = 'changed'"; do
+        [ "$(pgq -d "$DB" -c "BEGIN" -c "UPDATE users SET $change WHERE user_id = 1" -c "SELECT count(*) FROM field_sessions" -c "ROLLBACK")" = "0" ] \
+            || fail "UPDATE users SET $change left the field sessions"
+    done
+    pg -d "$DB" -c "CREATE ROLE b16_writer NOLOGIN BYPASSRLS; GRANT SELECT, UPDATE ON users TO b16_writer;" || fail "create a writer role"
+    [ "$(pgq -d "$DB" -c "BEGIN" -c "SET LOCAL ROLE b16_writer" -c "UPDATE users SET is_active = false WHERE user_id = 1" -c "RESET ROLE" -c "SELECT count(*) FROM field_sessions" -c "ROLLBACK")" = "0" ] \
+        || fail "a writer with no access to field_sessions could not end the sessions"
+    pg -d "$DB" -c "REVOKE ALL ON users FROM b16_writer; DROP ROLE b16_writer;" || fail "drop the writer role"
+    ok "a disable or a password change ends the field sessions, also for a writer with no access to the table"
+
+    out=$(pg -d "$DB" -v VERBOSITY=verbose -c "INSERT INTO users (name, role) VALUES ('ADMIN', 'user');" 2>&1)
+    [[ "$out" == *23505* ]] || fail "users accepted a name that differs from another only in case: $out"
+    ok "users.name is unique without case"
+
+    step "006 - rollback"
+    apply "$MIG/006_field_sessions.rollback.sql"
+    [ "$(field_sessions_exists)" = "0" ] || fail "rollback left field_sessions"
+    [ "$(pgq -d "$DB" -c "SELECT count(*) FROM pg_trigger WHERE tgname = 'users_end_field_sessions'")" = "0" ] || fail "rollback left the trigger"
+    [ "$(pgq -d "$DB" -c "SELECT count(*) FROM pg_class WHERE oid = to_regclass('public.users_name_lower_key')")" = "0" ] || fail "rollback left the name index"
+    apply "$MIG/006_field_sessions.rollback.sql"
+    same_rows_as "$before" || fail "rows differ from the state before 006"
+    ok "rollback drops field_sessions, is a no-op on re-run and restores every row exactly"
+
+    apply "$MIG/006_field_sessions.sql"
+    ok "re-applied for the next migration"
+}
+
 assert_before_002() {
     for t in $TABLES_RLS_BEFORE_002; do
         [ "$(rls_on "$t")" = "f" ] || fail "RLS is on for $t before 002"

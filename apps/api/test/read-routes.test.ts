@@ -370,6 +370,7 @@ describe("a path that no route has", () => {
 
 /** The HEAD status of each GET route. The sync routes answer 400 without `since_version`. */
 const HEAD_STATUS: Record<string, number> = {
+  "/api/auth/user-state": 401,
   "/api/bundle": 200,
   "/api/health": 200,
   "/api/resolve-image": 401,
@@ -385,6 +386,7 @@ describe("every GET route", () => {
     const app = createApp({ db: local.db, privacyPage: "" });
     const paths = [...new Set(app.routes.filter((r) => r.method === "GET").map((r) => r.path))];
     expect(paths.sort()).toEqual([
+      "/api/auth/user-state",
       "/api/bundle",
       "/api/health",
       "/api/resolve-image",
@@ -574,7 +576,7 @@ describe("CORS", () => {
 
   it("an allowed origin can read the ETag of the bundle, and a refused one gets no header", async () => {
     const allowed = await app.request("/api/bundle", { headers: { Origin: ORIGIN } });
-    expect(allowed.headers.get("access-control-expose-headers")).toBe("ETag");
+    expect(allowed.headers.get("access-control-expose-headers")).toBe("ETag,Retry-After");
     expect(allowed.headers.get("etag")).toMatch(/^W\/"v\d+"$/);
     const refused = await app.request("/api/bundle", {
       headers: { Origin: "https://evil.example" },
@@ -589,7 +591,7 @@ describe("CORS", () => {
       headers: { Origin: ORIGIN, "If-None-Match": etag },
     });
     expect(res.status).toBe(304);
-    expect(res.headers.get("access-control-expose-headers")).toBe("ETag");
+    expect(res.headers.get("access-control-expose-headers")).toBe("ETag,Retry-After");
   });
 
   it("a preflight allows the methods and headers that the two apps send", async () => {

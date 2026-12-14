@@ -23,6 +23,8 @@ import sys
 import types
 import unittest
 
+from postgrest.exceptions import APIError
+
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
@@ -69,10 +71,30 @@ class _Table:
     def order(self, *_a, **_k):
         return self
 
+    def _check_unique_name(self, rows, skip=()):
+        name = (self._payload or {}).get("name")
+        if self.name != "users" or name is None:
+            return
+        if len(name) > 100:
+            raise APIError({
+                "code": "22001",
+                "message": "value too long for type character varying(100)",
+                "details": None,
+                "hint": None,
+            })
+        if any(r.get("name", "").lower() == name.lower() for r in rows if r not in skip):
+            raise APIError({
+                "code": "23505",
+                "message": 'duplicate key value violates unique constraint "users_name_lower_key"',
+                "details": None,
+                "hint": None,
+            })
+
     def execute(self):
         rows = self.db.data.setdefault(self.name, [])
 
         if self._op == "insert":
+            self._check_unique_name(rows)
             row = dict(self._payload)
             row.setdefault("user_id", 99)
             rows.append(row)
@@ -83,6 +105,7 @@ class _Table:
                    if all(r.get(c) == v for c, v in self._filters.items())]
 
         if self._op == "update":
+            self._check_unique_name(rows, skip=matched)
             for r in matched:
                 r.update(self._payload)
             self.db.writes.append((self.name, "update"))
@@ -258,6 +281,46 @@ class TestUserRoutesRequireAdmin(unittest.TestCase):
         resp = self.client.get("/api/users", headers=VALID)
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"Existing Person", resp.data)
+
+
+class TestDuplicateUserName(unittest.TestCase):
+    """Migration 006 makes users.name unique without case."""
+
+    def setUp(self):
+        _reset()
+        self.client = FLASK_APP.test_client()
+
+    def test_create_with_a_taken_name_is_409(self):
+        resp = self.client.post("/api/users", headers=VALID,
+                                json={"name": "existing PERSON", "role": "user", "password": "pw"})
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.get_json(), {"error": "a user with this name already exists"})
+        self.assertEqual(len(FAKE.data["users"]), 2)
+
+    def test_rename_to_a_taken_name_is_409(self):
+        resp = self.client.put("/api/users/7", headers=VALID, json={"name": "SESSION OWNER"})
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.get_json(), {"error": "a user with this name already exists"})
+        self.assertEqual(FAKE.data["users"][1]["name"], "Existing Person")
+
+    def test_other_database_errors_are_not_409(self):
+        long_name = "n" * 101
+        created = self.client.post("/api/users", headers=VALID,
+                                   json={"name": long_name, "role": "user", "password": "pw"})
+        self.assertEqual(created.status_code, 500)
+        renamed = self.client.put("/api/users/7", headers=VALID, json={"name": long_name})
+        self.assertEqual(renamed.status_code, 500)
+        self.assertNotIn(b"already exists", created.data + renamed.data)
+
+
+class TestFlaskUserStateIsGone(unittest.TestCase):
+    """SDA-B16: the Hono API serves user-state with a token check."""
+
+    def test_user_state_is_not_served(self):
+        _reset()
+        resp = FLASK_APP.test_client().get("/api/auth/user-state?user_id=7")
+        self.assertEqual(resp.status_code, 404)
+        self.assertNotIn(b"is_active", resp.data)
 
 
 SPECIES_ADMIN_ROUTES = [

@@ -60,8 +60,8 @@ valid, unexpired, unrevoked admin session token in the `Authorization` header.
 | POST | `/api/auth/admin-refresh` | auth_authz.py | Admin | Uses the refresh token, not the access token |
 | POST | `/api/ai/identify` | ai_routes.py | Field app | Field app feature. Rate limiting is a separate ticket |
 
-## Open question
+## Removed routes
 
-| Method | Route | File | Current state | Question |
+| Method | Route | File | Current state | Reason |
 |---|---|---|---|---|
-| GET | `/api/auth/user-state` | auth_authz.py | No check | Known gap in `docs/backend/API.md`: it takes `user_id` from the query string with no check, so any caller can read the `role` and `is_active` of any user. The field app uses it to check whether an account is still active, so it needs a fix that keeps offline sign-in working. |
+| GET | `/api/auth/user-state` | auth_authz.py | Removed in SDA-B16 | It read the `role` and `is_active` of any user from the query string with no check. No client called it. The Hono route reads the caller from a field token. See "Field sign-in on the Hono API" in `docs/backend/API.md`. |

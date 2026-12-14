@@ -4,7 +4,15 @@ import { bundleEtag, createBundleCache, matchesEtag } from "./bundle-cache.ts";
 import { allowOrigins } from "./cors.ts";
 import type { Db } from "./db.ts";
 import { media, species_en } from "./db/schema.ts";
+import {
+  createPasswordChecks,
+  login,
+  logout,
+  type PasswordChecks,
+  userState,
+} from "./field-auth.ts";
 import { failure, send, withObject } from "./json.ts";
+import { createLoginLimit, type LoginLimit } from "./login-limit.ts";
 import { deleteMedia, updateMedia } from "./media.ts";
 import { requireAdmin } from "./require-admin.ts";
 import type { ImageResolver } from "./resolve-image.ts";
@@ -56,6 +64,8 @@ const idOf = (c: Context) => {
  * `guardAdmin` runs before each admin route. Only tests replace it. Without `storage`, a file
  * upload answers 503. One upload runs at a time, because its file is in memory. Without
  * `resolveImage`, `/api/resolve-image` answers 503, and without `privacyPage`, `/privacy` does.
+ * `loginLimit` holds the wrong-password counts of field sign-in, and `passwordChecks` runs its
+ * bcrypt compares one at a time. Answers under `/api/auth/` carry `Cache-Control: no-store`.
  */
 export function createApp({
   db,
@@ -64,6 +74,8 @@ export function createApp({
   guardAdmin = requireAdmin,
   resolveImage = null,
   privacyPage = null,
+  loginLimit = createLoginLimit(),
+  passwordChecks = createPasswordChecks(),
 }: {
   db: Db;
   corsOrigins?: string[];
@@ -71,6 +83,8 @@ export function createApp({
   guardAdmin?: MiddlewareHandler;
   resolveImage?: ImageResolver | null;
   privacyPage?: string | null;
+  loginLimit?: LoginLimit;
+  passwordChecks?: PasswordChecks;
 }) {
   const app = new Hono();
   const oneUpload = createQueue();
@@ -84,6 +98,28 @@ export function createApp({
   });
 
   app.get("/api/health", (c) => c.json({ status: "ok" }));
+
+  app.use("/api/auth/*", async (c, next) => {
+    await next();
+    c.header("Cache-Control", "no-store");
+  });
+
+  app.post("/api/auth/login", async (c) =>
+    send(
+      c,
+      await withObject(c, "name and password required", (body) =>
+        login(db, loginLimit, passwordChecks, body),
+      ),
+    ),
+  );
+
+  app.get("/api/auth/user-state", async (c) =>
+    send(c, await userState(db, c.req.header("Authorization"), c.req.query("user_id"))),
+  );
+
+  app.post("/api/auth/logout", async (c) =>
+    send(c, await logout(db, c.req.header("Authorization"))),
+  );
 
   app.get("/privacy", (c) =>
     privacyPage === null

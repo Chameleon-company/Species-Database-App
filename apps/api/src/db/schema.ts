@@ -4,12 +4,14 @@ import {
   pgTable,
   integer,
   varchar,
-  serial,
-  boolean,
-  timestamp,
-  text,
+  index,
   foreignKey,
   check,
+  text,
+  timestamp,
+  uniqueIndex,
+  serial,
+  boolean,
   unique,
   inet,
   jsonb,
@@ -32,16 +34,42 @@ export const species_tet_s07_backup = pgTable("species_tet_s07_backup", {
   merged_into: integer(),
 });
 
-export const users = pgTable("users", {
-  user_id: serial().primaryKey().notNull(),
-  name: varchar({ length: 100 }).notNull(),
-  password_hash: varchar({ length: 255 }),
-  role: varchar({ length: 50 }).notNull(),
-  is_active: boolean().default(true),
-  created_at: timestamp({ mode: "string" }).default(sql`CURRENT_TIMESTAMP`),
-  updated_at: timestamp({ mode: "string" }).default(sql`CURRENT_TIMESTAMP`),
-  auth_provider: text().default("local").notNull(),
-});
+export const field_sessions = pgTable(
+  "field_sessions",
+  {
+    token_hash: text().primaryKey().notNull(),
+    user_id: integer().notNull(),
+    created_at: timestamp({ withTimezone: true, mode: "string" }).defaultNow().notNull(),
+    expires_at: timestamp({ withTimezone: true, mode: "string" }).notNull(),
+  },
+  (table) => [
+    index("field_sessions_user_id_idx").using(
+      "btree",
+      table.user_id.asc().nullsLast().op("int4_ops"),
+    ),
+    foreignKey({
+      columns: [table.user_id],
+      foreignColumns: [users.user_id],
+      name: "field_sessions_user_id_fkey",
+    }).onDelete("cascade"),
+    check("field_sessions_token_hash_check", sql`token_hash ~ '^[0-9a-f]{64}$'::text`),
+  ],
+);
+
+export const users = pgTable(
+  "users",
+  {
+    user_id: serial().primaryKey().notNull(),
+    name: varchar({ length: 100 }).notNull(),
+    password_hash: varchar({ length: 255 }),
+    role: varchar({ length: 50 }).notNull(),
+    is_active: boolean().default(true),
+    created_at: timestamp({ mode: "string" }).default(sql`CURRENT_TIMESTAMP`),
+    updated_at: timestamp({ mode: "string" }).default(sql`CURRENT_TIMESTAMP`),
+    auth_provider: text().default("local").notNull(),
+  },
+  () => [uniqueIndex("users_name_lower_key").using("btree", sql`lower((name)::text)`)],
+);
 
 export const species_en = pgTable("species_en", {
   species_id: serial().primaryKey().notNull(),

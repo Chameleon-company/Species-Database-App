@@ -6,6 +6,7 @@ The new Hono API in `apps/api` runs at `http://127.0.0.1:3000` in local developm
 It serves `/api/health` and `/health`.
 It also serves the [read routes](#read-routes-on-the-hono-api) and the [write routes](#write-routes-on-the-hono-api).
 It also serves the [image link check and the privacy page](#image-link-check-and-privacy-page-on-the-hono-api).
+It also serves [field sign-in](#field-sign-in-on-the-hono-api).
 Every other route is on Flask only.
 
 This document describes the API as it stands on the `backend` branch, which is `master` plus the six features listed under [Recent additions](#recent-additions).
@@ -26,6 +27,7 @@ The **Auth** column below means:
 |---|---|
 | **Admin** | Valid admin session token required (`get_admin_user`) |
 | **Public** | No authentication performed |
+| **Field token** | A token from the Hono `POST /api/auth/login`, sent as `Authorization: Bearer <token>` |
 
 > **Note:** this table records how the API actually behaves. The admin checks added in SDA-S04 are listed route by route in [admin-route-audit.md](admin-route-audit.md). What is still open is under [Known gaps](#known-gaps).
 
@@ -36,7 +38,8 @@ The **Auth** column below means:
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | POST | `/api/auth/login` | Public | Field-user login |
-| GET | `/api/auth/user-state` | Public | Poll whether a user was disabled or had their role changed. Takes `?user_id=` |
+| GET | `/api/auth/user-state` | Field token | Hono only. See [field sign-in](#field-sign-in-on-the-hono-api) |
+| POST | `/api/auth/logout` | Field token | Hono only. Ends the field session of the token |
 | POST | `/api/auth/admin-login` | Public | Admin login with credentials; issues access + refresh tokens |
 | POST | `/api/auth/google-admin` | Public | Admin login via Google ID token |
 | POST | `/api/auth/admin-logout` | Token in header | Revokes the current admin session |
@@ -169,6 +172,10 @@ Returns 404 if the species does not exist, and `"videos": []` if it exists but h
 | PUT | `/api/users/<user_id>` | Admin | Update a user |
 | DELETE | `/api/users/<user_id>` | Admin | Delete a user |
 
+Names are unique without case, since migration 006.
+A name that another user has gets 409 `a user with this name already exists`.
+This applies to `POST /api/users` and `PUT /api/users/<user_id>`.
+
 ## Analytics
 
 | Method | Path | Auth | Purpose |
@@ -285,7 +292,7 @@ Two more points for a client of these routes:
 
 - The `400` text of `/api/species/incremental` is `sicne_version required`, with the typo.
   A client can match it.
-- A valid Flask admin token does not work here, because the Hono API checks no session.
+- A valid Flask admin token does not work here, because the Hono API checks no admin session.
   It answers `401` with `invalid token`.
 
 Every admin route on the Hono API goes through `requireAdmin` in `apps/api/src/require-admin.ts`.
@@ -546,6 +553,137 @@ SDA-B08 must keep this in mind before it removes the Flask host.
   A malformed host name, such as `a..b.example`, gives `400`.
   Flask gives `400` with `url points to a disallowed destination`.
 
+## Field sign-in on the Hono API
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/auth/login` | Public | Signs in a field user and returns a token |
+| GET | `/api/auth/user-state` | Field token | Returns the caller's state and renews the token |
+| POST | `/api/auth/logout` | Field token | Ends the session of the token |
+
+The field app sends the token as `Authorization: Bearer <token>`.
+Every answer under `/api/auth/` has `Cache-Control: no-store`.
+The routes need migration 006, see "Applying 006" in the [migrations README](../../supabase/schema/migrations/README.md).
+
+### `POST /api/auth/login`
+
+The body is `{"name": "...", "password": "..."}`.
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{"user_id", "role", "token", "expires_at"}` | The name and the password match an active account |
+| 400 | `{"error": "name and password required"}` | The name or the password is missing, empty or not a string. Also for a NUL character, a lone surrogate, a body that is not JSON, or no `Content-Type: application/json` |
+| 401 | `{"error": "invalid credentials"}` | Wrong name, wrong password, disabled account, or an account with no password. Also for a name over 100 characters or a password over 1024 |
+| 429 | `{"error": "too many failed sign-ins, try again later"}` | The name reached the wrong-password limit. `Retry-After` gives the seconds to wait |
+| 413 | `{"error": "the JSON body is too large"}` | The body is over 1 MB |
+| 503 | `{"error": "sign-in is busy, try again later"}` | 8 password checks are in progress. `Retry-After` is 1. It counts no attempt |
+
+- The token is 43 base64url characters.
+  The API stores only its SHA-256.
+  The API cannot show the token again.
+- `expires_at` is an ISO 8601 time, 60 days after the sign-in.
+- Names match with case, as on Flask.
+  Migration 006 refuses two names that differ only in case.
+- Each user keeps at most 10 sessions.
+  A sign-in deletes the user's expired sessions, then the sessions that expire first.
+- Each request that reaches the password check runs one bcrypt compare, also for a name that does not exist.
+  The answer time does not show which names exist.
+- The API runs one bcrypt compare at a time.
+  A compare takes about 190 ms on a laptop.
+  It gives the event loop back at least every 100 ms, as `bcryptjs` does.
+- A password change, a disable or a delete during the check gives 401 and opens no session.
+- The answer gives the role as it is when the session opens.
+
+### `GET /api/auth/user-state`
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{"user_id", "role", "is_active": true, "expires_at"}` | The token is valid and the account is active. `expires_at` moves to 60 days from now |
+| 401 | `{"error": "missing token"}` | No `Authorization` header |
+| 401 | `{"error": "invalid token"}` | The header is not `Bearer` and a token in the issued form, or the token is unknown or expired. An expired token is deleted |
+| 401 | `{"error": "account disabled"}` | The account is disabled but still holds this session. The API deletes every session of the account |
+| 403 | `{"error": "the token belongs to another user"}` | `?user_id=` is given and names another user |
+
+`?user_id=` is optional.
+The token alone names the caller.
+
+### `POST /api/auth/logout`
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{"signed_out": true}` | The session of the token is deleted. An unknown token gets the same answer |
+| 401 | `{"error": "missing token"}` or `{"error": "invalid token"}` | No header, or a header that is not `Bearer` and a token in the issued form |
+
+### How a session ends
+
+- The field app calls `logout`.
+- Nobody uses the token for 60 days.
+- The user signs in on an eleventh device, and this session expires first.
+- An admin disables the account or changes its password.
+  A trigger from migration 006 deletes every session of the account at once.
+  This works for each write path, such as Flask, Hono and the SQL editor.
+- An admin deletes the account.
+
+After a disable, the next online check answers `invalid token`.
+`account disabled` is a second check for a session that the trigger did not delete.
+An account that an admin enables again must sign in again.
+
+### What the field app does
+
+1. After a sign-in, store `token` and `expires_at`.
+2. Do not check `expires_at` offline.
+   The session stays until an online check ends it.
+3. When the phone is online, call `user-state`.
+   On a 200, store the new `role` and `expires_at`.
+4. On a 401, sign out and delete the token.
+   On a 403, the stored `user_id` is wrong.
+   Sign out and delete the token.
+5. On a network error or a 5xx, keep the session and try again later.
+6. On a 429 or a 503 from `login`, wait for the seconds in `Retry-After`.
+7. To sign out, call `logout` when the phone is online.
+   Delete the token in all cases.
+
+### Wrong-password limit
+
+- The API counts attempts for each name, without case, in memory.
+- An attempt counts before the password check starts.
+  Parallel requests cannot pass the limit.
+- A successful sign-in clears the count of the name.
+- After 10 attempts in 15 minutes, the name gets 429 until the 15 minutes end.
+- A correct password also gets 429 while the name is blocked.
+- The API holds at most 10,000 names.
+  It drops ended windows first, then the oldest.
+- There is no limit for each IP address.
+  Render does not document a client IP header that the client cannot set.
+- A restart clears the counts.
+  Render runs one instance of the API.
+
+A person who knows a name can send 10 wrong passwords every 15 minutes.
+That blocks every sign-in of the name for as long as the person continues.
+The user cannot sign in on a new phone, after `logout` or after the 60 days.
+A session that exists already stays valid, offline and online.
+
+A flood of sign-ins with many names gets 503 while 8 password checks are in progress.
+During the flood, a real user can also get 503.
+
+### Differences from Flask
+
+- Flask login returns no token.
+- Flask uses four answers for a failed sign-in:
+  - 401 `invalid credentials` for an unknown name
+  - 401 with a hint to use Google for an account with no password
+  - 403 `account disabled` before the password check
+  - 401 `credentials invalid` for a wrong password
+- Hono gives one 401 `invalid credentials` for all four.
+  The 403 on Flask shows that a disabled account exists.
+- Flask uses 400 only for a missing body or a missing field.
+- Flask no longer serves `user-state`.
+  It read any user's state from `?user_id=` with no check.
+- Flask has no field logout and no wrong-password limit.
+- The new field app in `apps/field` does not use Google sign-in.
+  The legacy page `apps/field-legacy/login-admin.html` calls `POST /api/auth/google-admin` on Flask.
+  SDA-B05 moves admin Google sign-in to Supabase Auth, and must update that page.
+
 ## Recent additions
 
 Six endpoints and one bug fix reached the `backend` branch but not `master`:
@@ -567,9 +705,9 @@ Six endpoints and one bug fix reached the `backend` branch but not `master`:
 
 Recorded so they are not mistaken for intended behaviour. All of these exist on `master` today and are **not** introduced by the pending merge:
 
-- **`GET /api/auth/user-state` takes `user_id` from the query string** with no authorisation, so any user's state can be polled.
-
-It is listed as an open question in [admin-route-audit.md](admin-route-audit.md).
+- **`POST /api/auth/login` on Flask has no wrong-password limit.**
+  The Hono route has one, see [field sign-in](#field-sign-in-on-the-hono-api).
+  The legacy field app still signs in on Flask.
 
 ## Related
 

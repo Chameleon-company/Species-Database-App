@@ -286,47 +286,6 @@ def register_auth_routes(app, supabase):
             "role": user["role"],
         }), 200
 
-    @app.get("/api/auth/user-state")
-    def user_state():
-        """
-        used by the app whenever device is online. allows app to check:
-            - was the user disabled?
-            - was the role changed?
-            - did the account version changed??
-        avoids forcing periodic syncs but still allows backend to be synced whenever possible
-        """
-
-        user_id = request.args.get("user_id", type=int)
-        ##client_version = request.args.get("account_version", type=int)
-
-        if not user_id:
-            return jsonify({"error": "user_id needed"})
-        
-        resp = (
-            supabase.table("users")
-            .select("role, is_active")
-            .eq("user_id", user_id)
-            .limit(1)
-            .execute()
-        )
-
-        if not resp.data:
-            return jsonify({"error": "user not found"}), 404
-
-        user = resp.data[0]
-
-        #if changed is true, app shouldd refresh local role/status (once online)
-        #changed = (user["account_version"] != client_version)
-
-        return jsonify({
-            "role": user["role"],
-            "is_active": user["is_active"],
-            #"account_version": user["account_version"],
-            #client can decide if updating local state necessary
-            #"changed": changed
-        }), 200
-
-
     #-----------------
     # ADMIN LOGIN
     #-----------------
