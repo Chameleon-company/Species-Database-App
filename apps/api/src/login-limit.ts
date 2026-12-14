@@ -7,12 +7,13 @@ type Window = { attempts: number; endsAt: number };
 /**
  * Wrong-password limit per sign-in name, held in memory. Names match without case.
  *
- * The first attempt for a name opens a window of `windowMs`. Once the window holds `maxAttempts`
- * attempts, `retryAfter` returns the whole seconds left in it, and 0 at all other times.
- * `attempt` returns the window it counted in. `refund` takes back one attempt from that window.
- * It does so only while that window is still the name's open window. At 0 attempts it drops it. `clear` drops the name's
- * window, after a successful sign-in. At most `maxNames` windows exist: ended windows go first, then the
- * oldest. See "Wrong-password limit" in ../../../docs/backend/API.md.
+ * The first attempt for a name opens a window of `windowMs`. When the window holds `maxAttempts`
+ * attempts, `retryAfter` returns the whole seconds left in it. At all other times it returns 0.
+ * `attempt` returns the window that it counted in. `refund` takes back one attempt from that
+ * window. `refund` changes only a window that is still the open window of the name. `refund` drops
+ * the window when its count reaches 0. `clear` drops the window of the name after a successful
+ * sign-in. At most `maxNames` windows exist. Ended windows go first, then the oldest. See "Wrong-
+ * password limit" in ../../../docs/backend/API.md.
  */
 export function createLoginLimit({
   now = Date.now,
