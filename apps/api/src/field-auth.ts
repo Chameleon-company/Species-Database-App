@@ -32,8 +32,9 @@ export function bearerToken(authorization: string) {
 
 /**
  * The active user named `name` whose bcrypt hash matches `password`, or null. Names match with
- * case, as in Flask. Every call runs one bcrypt compare: a missing user, a missing or malformed
- * hash and a disabled user compare against `DUMMY_HASH`, so the time does not tell them apart.
+ * case, as in Flask. Every call runs one bcrypt compare. A missing user and a missing or
+ * malformed hash compare against `DUMMY_HASH`, which has the cost of the production hashes (12).
+ * A disabled user compares against its own hash.
  */
 async function checkPassword(db: Db, name: string, password: string) {
   const [user] = await db
@@ -55,12 +56,17 @@ async function checkPassword(db: Db, name: string, password: string) {
 
 /**
  * Stores a new session for `userId` and returns its token, which is never stored. In one
- * transaction, it deletes the user's expired sessions, then all but the `MAX_SESSIONS` most
- * recently seen.
+ * transaction that locks the user row, so sign-ins of one user run one after another, it deletes
+ * the user's expired sessions, then all but the `MAX_SESSIONS` most recently seen.
  */
 function openSession(db: Db, userId: number) {
   const token = randomBytes(32).toString("base64url");
   return db.transaction(async (tx) => {
+    await tx
+      .select({ user_id: users.user_id })
+      .from(users)
+      .where(eq(users.user_id, userId))
+      .for("update");
     const ofUser = eq(field_sessions.user_id, userId);
     await tx.delete(field_sessions).where(and(ofUser, lte(field_sessions.expires_at, sql`now()`)));
     const [row] = await tx
@@ -85,11 +91,12 @@ function openSession(db: Db, userId: number) {
 }
 
 /**
- * `POST /api/auth/login`. `name` and `password` must be non-empty strings, else 400. A name in
- * `limit` answers 429 with `Retry-After`. A wrong name, a wrong password, an account with no
- * password and a disabled account all answer the same 401, and count as one failure in `limit`.
- * Success clears the name in `limit` and answers 200 with the user, the role, a new token and
- * the token's expiry.
+ * `POST /api/auth/login`. `name` and `password` must be non-empty strings, else 400. A name that
+ * `limit` blocks answers 429 with `Retry-After`. Every other request with a name of at most 100
+ * characters and a password of at most 1024 counts as one attempt in `limit` before the password
+ * check starts, so parallel requests cannot pass the limit. A wrong name, a wrong password, an
+ * account with no password and a disabled account all answer the same 401. Success clears the
+ * name in `limit` and answers 200 with the user, the role, a new token and the token's expiry.
  */
 export async function login(
   db: Db,
@@ -108,11 +115,9 @@ export async function login(
       headers: { "Retry-After": String(wait) },
     };
   }
+  limit.attempt(name);
   const user = await checkPassword(db, name, password);
-  if (!user) {
-    limit.fail(name);
-    return INVALID_CREDENTIALS;
-  }
+  if (!user) return INVALID_CREDENTIALS;
   limit.clear(name);
   const session = await openSession(db, user.user_id);
   return {

@@ -576,7 +576,7 @@ describe("CORS", () => {
 
   it("an allowed origin can read the ETag of the bundle, and a refused one gets no header", async () => {
     const allowed = await app.request("/api/bundle", { headers: { Origin: ORIGIN } });
-    expect(allowed.headers.get("access-control-expose-headers")).toBe("ETag");
+    expect(allowed.headers.get("access-control-expose-headers")).toBe("ETag,Retry-After");
     expect(allowed.headers.get("etag")).toMatch(/^W\/"v\d+"$/);
     const refused = await app.request("/api/bundle", {
       headers: { Origin: "https://evil.example" },
@@ -591,7 +591,7 @@ describe("CORS", () => {
       headers: { Origin: ORIGIN, "If-None-Match": etag },
     });
     expect(res.status).toBe(304);
-    expect(res.headers.get("access-control-expose-headers")).toBe("ETag");
+    expect(res.headers.get("access-control-expose-headers")).toBe("ETag,Retry-After");
   });
 
   it("a preflight allows the methods and headers that the two apps send", async () => {

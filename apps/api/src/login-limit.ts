@@ -1,20 +1,20 @@
-const MAX_FAILURES = 10;
+const MAX_ATTEMPTS = 10;
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_NAMES = 10_000;
 
-type Window = { failures: number; endsAt: number };
+type Window = { attempts: number; endsAt: number };
 
 /**
  * Wrong-password limit per sign-in name, held in memory. Names match without case.
  *
- * The first failure for a name opens a window of `windowMs`. Once the window holds `maxFailures`
- * failures, `retryAfter` returns the whole seconds left in it, and 0 at all other times. `clear`
- * drops the name's window. At most `maxNames` windows exist: ended windows go first, then the
+ * The first attempt for a name opens a window of `windowMs`. Once the window holds `maxAttempts`
+ * attempts, `retryAfter` returns the whole seconds left in it, and 0 at all other times. `clear`
+ * drops the name's window, after a successful sign-in. At most `maxNames` windows exist: ended windows go first, then the
  * oldest. See "Wrong-password limit" in ../../../docs/backend/API.md.
  */
 export function createLoginLimit({
   now = Date.now,
-  maxFailures = MAX_FAILURES,
+  maxAttempts = MAX_ATTEMPTS,
   windowMs = WINDOW_MS,
   maxNames = MAX_NAMES,
 } = {}) {
@@ -39,19 +39,19 @@ export function createLoginLimit({
   return {
     retryAfter(name: string) {
       const window = open(keyOf(name));
-      return window && window.failures >= maxFailures
+      return window && window.attempts >= maxAttempts
         ? Math.ceil((window.endsAt - now()) / 1000)
         : 0;
     },
-    fail(name: string) {
+    attempt(name: string) {
       const key = keyOf(name);
       const window = open(key);
       if (window) {
-        window.failures += 1;
+        window.attempts += 1;
         return;
       }
       if (windows.size >= maxNames) makeRoom();
-      windows.set(key, { failures: 1, endsAt: now() + windowMs });
+      windows.set(key, { attempts: 1, endsAt: now() + windowMs });
     },
     clear(name: string) {
       windows.delete(keyOf(name));

@@ -19,8 +19,9 @@ export function allowOrigins(origins: string[]): MiddlewareHandler {
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"],
     // SDA-B10: a browser script on another origin can read only listed response headers. The
-    // field app and admin must read ETag to send it back as If-None-Match.
-    exposeHeaders: ["ETag"],
+    // field app and admin must read ETag to send it back as If-None-Match. SDA-B16: the field
+    // app reads Retry-After on a 429 from sign-in.
+    exposeHeaders: ["ETag", "Retry-After"],
     credentials: true,
   });
   return async (c, next) => {

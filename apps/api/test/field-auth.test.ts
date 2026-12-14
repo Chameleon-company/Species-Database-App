@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import type { Db } from "../src/db.ts";
 import { field_sessions, users } from "../src/db/schema.ts";
@@ -10,6 +10,7 @@ import { createLocalDb } from "./local-db.ts";
 
 const local = createLocalDb();
 afterAll(() => local.close());
+afterEach(() => vi.restoreAllMocks());
 
 const undo = new Error("undo");
 
@@ -140,7 +141,7 @@ describe("POST /api/auth/login", () => {
   });
 
   it("answers 429 with Retry-After once a name reaches the failure limit, even for the right password", async () => {
-    const limit = createLoginLimit({ maxFailures: 2 });
+    const limit = createLoginLimit({ maxAttempts: 2 });
     await rolledBack(async (call, db) => {
       await addUser(db, "b16 field");
       await addUser(db, "b16 other");
@@ -153,8 +154,69 @@ describe("POST /api/auth/login", () => {
     }, limit);
   });
 
+  it("counts parallel guesses before their password checks finish", async () => {
+    const limit = createLoginLimit({ maxAttempts: 3 });
+    await rolledBack(async (call, db) => {
+      await addUser(db, "b16 field");
+      const answers = await Promise.all(
+        Array.from({ length: 10 }, () => signIn(call, "b16 field", "wrong")),
+      );
+      const statuses = answers.map((res) => res.status).sort((a, b) => a - b);
+      expect(statuses).toEqual([401, 401, 401, 429, 429, 429, 429, 429, 429, 429]);
+    }, limit);
+  });
+
+  it("runs one bcrypt compare at cost 12 for an unknown name, an account with no password and a malformed hash", async () => {
+    await rolledBack(async (call, db) => {
+      await addUser(db, "b16 google", { password_hash: null, auth_provider: "google" });
+      await addUser(db, "b16 broken", { password_hash: "x" });
+      const compare = vi.spyOn(bcrypt, "compare");
+      for (const name of ["b16 nobody", "b16 google", "b16 broken"]) {
+        compare.mockClear();
+        expect((await signIn(call, name)).status).toBe(401);
+        expect(compare).toHaveBeenCalledTimes(1);
+        expect(compare.mock.calls[0][1]).toMatch(/^\$2b\$12\$[./A-Za-z0-9]{53}$/);
+      }
+    });
+  });
+
+  it("runs one bcrypt compare against its own hash for a disabled account", async () => {
+    await rolledBack(async (call, db) => {
+      await addUser(db, "b16 disabled", { is_active: false });
+      const compare = vi.spyOn(bcrypt, "compare");
+      expect((await signIn(call, "b16 disabled")).status).toBe(401);
+      expect(compare).toHaveBeenCalledTimes(1);
+      expect(compare.mock.calls[0][1]).toBe(FAST_HASH);
+    });
+  });
+
+  it("answers 401 with no compare and no attempt for a name over 100 characters or a password over 1024", async () => {
+    const limit = createLoginLimit({ maxAttempts: 1 });
+    await rolledBack(async (call, db) => {
+      await addUser(db, "b16 field");
+      const compare = vi.spyOn(bcrypt, "compare");
+      expect((await signIn(call, "n".repeat(101))).status).toBe(401);
+      expect((await signIn(call, "b16 field", "p".repeat(1025))).status).toBe(401);
+      expect(compare).not.toHaveBeenCalled();
+      expect((await signIn(call, "b16 field")).status).toBe(200);
+    }, limit);
+  });
+
+  it("refuses a NUL character or a lone surrogate in the name or the password with 400", async () => {
+    await rolledBack(async (call) => {
+      for (const body of [
+        { name: "a\u0000b", password: "x" },
+        { name: "a", password: "x\u0000" },
+        { name: "a\ud800", password: "x" },
+        { name: "a", password: "\udc00" },
+      ]) {
+        expect((await call("POST", "/api/auth/login", { body })).status).toBe(400);
+      }
+    });
+  });
+
   it("clears the failure count after a sign-in", async () => {
-    const limit = createLoginLimit({ maxFailures: 2 });
+    const limit = createLoginLimit({ maxAttempts: 2 });
     await rolledBack(async (call, db) => {
       await addUser(db, "b16 field");
       await signIn(call, "b16 field", "wrong");
@@ -233,6 +295,23 @@ describe("GET /api/auth/user-state", () => {
         .from(field_sessions)
         .where(eq(field_sessions.user_id, id));
       expect(Number(stored.days)).toBeCloseTo(60, 1);
+    });
+  });
+
+  it("records the time of each check in last_seen_at", async () => {
+    await rolledBack(async (call, db) => {
+      const id = await addUser(db, "b16 field");
+      const token = String((await signIn(call, "b16 field")).body.token);
+      await db
+        .update(field_sessions)
+        .set({ last_seen_at: sql`now() - interval '5 days'` })
+        .where(eq(field_sessions.user_id, id));
+      expect((await call("GET", "/api/auth/user-state", { token })).status).toBe(200);
+      const [stored] = await db
+        .select({ seen_now: sql<boolean>`${field_sessions.last_seen_at} = now()` })
+        .from(field_sessions)
+        .where(eq(field_sessions.user_id, id));
+      expect(stored.seen_now).toBe(true);
     });
   });
 
