@@ -205,6 +205,10 @@ set download_link = replace(download_link, 'https://<old-ref>.supabase.co', 'htt
   There the rewrite creates no `changelog` row.
   That is fine for a disaster recovery, where every phone has to be pointed at the new project anyway.
   In any other case, apply 003 and 004 before this step, or phones never receive the change.
+* **Field sign-in on Hono.** A backup taken before migration 006 has no `field_sessions` table.
+  Apply 006 before you point the Hono API at the new project.
+  Without it, every field sign-in on Hono answers 500, and `/health` does not show it.
+  See "Applying 006" in `supabase/schema/migrations/README.md`.
 * **Admin sign-in.** The `users` table is restored, so the current admin sign-in works. Supabase Auth (`auth` schema) was not part of the backup. Admin sign-in moves to Supabase Auth in SDA-B05, so after that card the Auth users have to be recreated separately.
 * **Bucket settings are not in the dump.** Keep Step 5 in step with the production bucket settings if they change.
 * **The `backup` schema** holds the pre-migration copies (the table names end in `20261112`) and is dropped only after SDA-R03 is merged and verified. It is in this backup so a restore matches production exactly.
