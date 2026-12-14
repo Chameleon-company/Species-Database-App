@@ -172,6 +172,39 @@ export type Database = {
         };
         Relationships: [];
       };
+      field_sessions: {
+        Row: {
+          created_at: string;
+          expires_at: string;
+          last_seen_at: string;
+          token_hash: string;
+          user_id: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          expires_at: string;
+          last_seen_at?: string;
+          token_hash: string;
+          user_id: number;
+        };
+        Update: {
+          created_at?: string;
+          expires_at?: string;
+          last_seen_at?: string;
+          token_hash?: string;
+          user_id?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "field_sessions_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["user_id"];
+          },
+        ];
+      };
       media: {
         Row: {
           alt_text: string | null;

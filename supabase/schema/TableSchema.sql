@@ -153,6 +153,26 @@ CREATE TABLE IF NOT EXISTS public.species_tet_s07_backup (
 ALTER TABLE public.species_tet_s07_backup ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.species_tet_s07_backup FROM anon, authenticated;
 
+-- Field app sign-in sessions. token_hash is the SHA-256 of the token in hex.
+-- Existing databases get this from
+-- supabase/schema/migrations/006_field_sessions.sql.
+CREATE TABLE IF NOT EXISTS public.field_sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT field_sessions_token_hash_check
+      CHECK (token_hash ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT field_sessions_user_id_fkey
+      FOREIGN KEY (user_id)
+      REFERENCES public.users(user_id)
+      ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS field_sessions_user_id_idx ON public.field_sessions (user_id);
+ALTER TABLE public.field_sessions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.field_sessions FROM anon, authenticated;
+
 -- Row level security and client-role access. Existing databases get this from
 -- supabase/schema/migrations/002_enable_rls_and_revoke_client_roles.sql.
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
