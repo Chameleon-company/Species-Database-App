@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
+    "bcryptjs": "^3.0.3",
     "drizzle-orm": "0.45.4",
     "hono": "^4.13.17",
     "postgres": "^4.1.1"

@@ -1,0 +1,62 @@
+const MAX_FAILURES = 10;
+const WINDOW_MS = 15 * 60 * 1000;
+const MAX_NAMES = 10_000;
+
+type Window = { failures: number; endsAt: number };
+
+/**
+ * Wrong-password limit per sign-in name, held in memory. Names match without case.
+ *
+ * The first failure for a name opens a window of `windowMs`. Once the window holds `maxFailures`
+ * failures, `retryAfter` returns the whole seconds left in it, and 0 at all other times. `clear`
+ * drops the name's window. At most `maxNames` windows exist: ended windows go first, then the
+ * oldest. See "Field sign-in" in ../../../docs/backend/API.md.
+ */
+export function createLoginLimit({
+  now = Date.now,
+  maxFailures = MAX_FAILURES,
+  windowMs = WINDOW_MS,
+  maxNames = MAX_NAMES,
+} = {}) {
+  const windows = new Map<string, Window>();
+  const keyOf = (name: string) => name.toLowerCase();
+
+  const open = (key: string) => {
+    const window = windows.get(key);
+    if (window && window.endsAt <= now()) windows.delete(key);
+    return windows.get(key);
+  };
+
+  const makeRoom = () => {
+    const time = now();
+    for (const [key, window] of windows) if (window.endsAt <= time) windows.delete(key);
+    for (const key of windows.keys()) {
+      if (windows.size < maxNames) break;
+      windows.delete(key);
+    }
+  };
+
+  return {
+    retryAfter(name: string) {
+      const window = open(keyOf(name));
+      return window && window.failures >= maxFailures
+        ? Math.ceil((window.endsAt - now()) / 1000)
+        : 0;
+    },
+    fail(name: string) {
+      const key = keyOf(name);
+      const window = open(key);
+      if (window) {
+        window.failures += 1;
+        return;
+      }
+      if (windows.size >= maxNames) makeRoom();
+      windows.set(key, { failures: 1, endsAt: now() + windowMs });
+    },
+    clear(name: string) {
+      windows.delete(keyOf(name));
+    },
+  };
+}
+
+export type LoginLimit = ReturnType<typeof createLoginLimit>;

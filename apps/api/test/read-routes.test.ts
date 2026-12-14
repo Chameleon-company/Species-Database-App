@@ -370,6 +370,7 @@ describe("a path that no route has", () => {
 
 /** The HEAD status of each GET route. The sync routes answer 400 without `since_version`. */
 const HEAD_STATUS: Record<string, number> = {
+  "/api/auth/user-state": 401,
   "/api/bundle": 200,
   "/api/health": 200,
   "/api/resolve-image": 401,
@@ -385,6 +386,7 @@ describe("every GET route", () => {
     const app = createApp({ db: local.db, privacyPage: "" });
     const paths = [...new Set(app.routes.filter((r) => r.method === "GET").map((r) => r.path))];
     expect(paths.sort()).toEqual([
+      "/api/auth/user-state",
       "/api/bundle",
       "/api/health",
       "/api/resolve-image",

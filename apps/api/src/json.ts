@@ -1,15 +1,19 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
-/** A status and a JSON body, for a route to answer with. */
-export type Reply = { status: ContentfulStatusCode; body: unknown };
+/** A status, a JSON body and extra response headers, for a route to answer with. */
+export type Reply = {
+  status: ContentfulStatusCode;
+  body: unknown;
+  headers?: Record<string, string>;
+};
 
 export const failure = (status: ContentfulStatusCode, error: string): Reply => ({
   status,
   body: { error },
 });
 
-export const send = (c: Context, { status, body }: Reply) => c.json(body, status);
+export const send = (c: Context, { status, body, headers }: Reply) => c.json(body, status, headers);
 
 /**
  * The body of `request`, cut off past `max` bytes. `over()` is true when Content-Length is above
