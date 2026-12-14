@@ -4,17 +4,17 @@ import {
   pgTable,
   integer,
   varchar,
+  index,
+  foreignKey,
+  check,
+  text,
+  timestamp,
   uniqueIndex,
   serial,
   boolean,
-  timestamp,
-  text,
-  foreignKey,
-  check,
   unique,
   inet,
   jsonb,
-  index,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -33,6 +33,28 @@ export const species_tet_s07_backup = pgTable("species_tet_s07_backup", {
   definition: varchar({ length: 2000 }),
   merged_into: integer(),
 });
+
+export const field_sessions = pgTable(
+  "field_sessions",
+  {
+    token_hash: text().primaryKey().notNull(),
+    user_id: integer().notNull(),
+    created_at: timestamp({ withTimezone: true, mode: "string" }).defaultNow().notNull(),
+    expires_at: timestamp({ withTimezone: true, mode: "string" }).notNull(),
+  },
+  (table) => [
+    index("field_sessions_user_id_idx").using(
+      "btree",
+      table.user_id.asc().nullsLast().op("int4_ops"),
+    ),
+    foreignKey({
+      columns: [table.user_id],
+      foreignColumns: [users.user_id],
+      name: "field_sessions_user_id_fkey",
+    }).onDelete("cascade"),
+    check("field_sessions_token_hash_check", sql`token_hash ~ '^[0-9a-f]{64}$'::text`),
+  ],
+);
 
 export const users = pgTable(
   "users",
@@ -188,27 +210,5 @@ export const admin_session_audit = pgTable(
       foreignColumns: [users.user_id],
       name: "admin_session_audit_user_id_fkey",
     }).onDelete("cascade"),
-  ],
-);
-
-export const field_sessions = pgTable(
-  "field_sessions",
-  {
-    token_hash: text().primaryKey().notNull(),
-    user_id: integer().notNull(),
-    created_at: timestamp({ withTimezone: true, mode: "string" }).defaultNow().notNull(),
-    expires_at: timestamp({ withTimezone: true, mode: "string" }).notNull(),
-  },
-  (table) => [
-    index("field_sessions_user_id_idx").using(
-      "btree",
-      table.user_id.asc().nullsLast().op("int4_ops"),
-    ),
-    foreignKey({
-      columns: [table.user_id],
-      foreignColumns: [users.user_id],
-      name: "field_sessions_user_id_fkey",
-    }).onDelete("cascade"),
-    check("field_sessions_token_hash_check", sql`token_hash ~ '^[0-9a-f]{64}$'::text`),
   ],
 );
