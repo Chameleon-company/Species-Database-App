@@ -258,6 +258,38 @@ PostgreSQL then cancels one of the two, and that write fails with an error.
 To roll back, deploy the API that writes the changelog first, then run the 004 rollback.
 The changelog rows stay.
 
+## Applying 005
+
+005 adds `model_releases` and the public `models` Storage bucket (SDA-B21).
+`/api/bundle` serves the newest active release as `model`, and two triggers raise the changelog version when a release changes.
+The publish script is `ml/training/publish_model.py`. [MODEL_RELEASES.md](../../../docs/backend/MODEL_RELEASES.md) explains it.
+
+Apply 004 first, because 005 reuses `public.record_sync_change()`.
+Apply 005 before you deploy the Hono API from SDA-B21.
+That API reads `model_releases` for every new bundle, so `/api/bundle` fails without the table.
+Its `/health` also checks the two new triggers and answers `503` without them, so Render stops sending traffic.
+Flask does not read the table and keeps working either way.
+
+005 adds only a table, a function and a bucket, and changes no row.
+
+Steps, dev first, then prod:
+
+1. Run the 005 file in the SQL editor.
+2. Check that this query returns 8, the 6 triggers of 004 and the 2 of 005:
+   `select count(*) from pg_trigger where not tgisinternal and tgname like '%\_sync\_%';`
+3. Check that this query returns one row, `models | true | 52428800 | {application/octet-stream}`:
+   `select id, public, file_size_limit, allowed_mime_types from storage.buckets where id = 'models';`
+4. Check that this query returns `t`:
+   `select relrowsecurity from pg_class where oid = 'public.model_releases'::regclass;`
+5. Deploy the Hono API from this branch, then check that `/health` answers `200`.
+6. Publish the first release with the script. See MODEL_RELEASES.md.
+
+To roll back, deploy the Hono API from before SDA-B21 first, then run the 005 rollback.
+The rollback deletes every release row.
+The `model` changelog rows stay, and the API before SDA-B21 ignores them.
+The bucket and its files stay too, because Supabase refuses to delete a bucket from SQL.
+Empty and delete it in the dashboard if it must go.
+
 ## Migration log
 
 | # | Description | Applied to dev | Applied to shared/prod |
@@ -266,6 +298,7 @@ The changelog rows stay.
 | 002 | Enable RLS on every public table and revoke `anon` and `authenticated` access in `public` | 2026-11-14 | not yet |
 | 003 | Merge the orphan `species_tet` rows and require an English row for each Tetum row | 2026-11-14. Dev rolled back an earlier draft of 003 first | not yet |
 | 004 | Record species and media changes in `changelog` with triggers | not yet | not yet |
+| 005 | Add `model_releases`, its sync triggers and the public `models` bucket (SDA-B21) | not yet | not yet |
 
 Snapshot matches with prod, newest last.
 Add a line each time you match `TableSchema.sql` to prod again.

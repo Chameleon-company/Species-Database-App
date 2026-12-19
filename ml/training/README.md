@@ -267,3 +267,18 @@ This project provides a scalable foundation for building botanical image recogni
 - Field‑based species identification
 
 With minimal configuration changes, the same pipeline can be reused to classify entirely different plant datasets.
+
+---
+
+## Publishing a Model to the Field App
+
+`publish_model.py` sends a trained `.tflite` file and its `class_labels.txt` to the phones as one release (SDA-B21).
+It refuses a label file whose count does not match the model output, maps each label to a species ID in the target database, uploads the file to the public `models` bucket named by its SHA-256, and adds the release row that `/api/bundle` serves.
+
+Run it on dev first, then on prod. Start with `--dry-run`:
+
+```bash
+python ml/training/publish_model.py --version 2026.12.1 --expect-host 127.0.0.1 --dry-run
+```
+
+See [docs/backend/MODEL_RELEASES.md](../../docs/backend/MODEL_RELEASES.md) for the environment it needs, the dev and prod steps, and how to roll back a bad model.

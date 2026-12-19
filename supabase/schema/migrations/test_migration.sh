@@ -451,6 +451,92 @@ check_004() {
     ok "the second writer waits, then takes the next version"
 }
 
+HASH_A=$(printf 'a%.0s' $(seq 64))
+LABELS_2='[{"class_index": 0, "species_id": 1, "scientific_name": "Tectona grandis"},
+           {"class_index": 1, "species_id": 2, "scientific_name": "Casuarina equisetifolia"}]'
+
+# An INSERT into model_releases. $1 is the release_id, then optional overrides for
+# version, sha256, file_url, num_classes and labels.
+release_insert() {
+    local id=$1 version=${2:-test-$1} sha=${3:-$HASH_A}
+    local url=${4:-https://example.supabase.co/storage/v1/object/public/models/$sha.tflite}
+    local classes=${5:-2} labels=${6:-$LABELS_2}
+    echo "INSERT INTO model_releases (release_id, version, file_url, sha256, size_bytes, num_classes, labels)
+          VALUES ($id, '$version', '$url', '$sha', 9534972, $classes, '$labels')"
+}
+
+# Whether the SQL in $1 fails on the CHECK constraint named $2. The SQL is rolled back.
+refused_by() {
+    local out; out=$(pgq -d "$DB" -c "BEGIN" -c "SET LOCAL lc_messages TO 'C'" -c "$1" -c "ROLLBACK" 2>&1)
+    [[ "$out" == *"violates check constraint \"$2\""* ]]
+}
+
+check_005() {
+    [ -z "$(pgq -d "$DB" -c "SELECT to_regclass('public.model_releases');")" ] || fail "model_releases exists before 005"
+    [ "$(sync_triggers)" = "6" ] || fail "expected the 6 sync triggers of 004 before 005"
+    local before; before=$(fingerprint)
+
+    step "005 - apply"
+    apply "$MIG/005_model_releases.sql"
+    [ "$(sync_triggers)" = "8" ] || fail "expected 8 sync triggers after 005"
+    [ "$(rls_on model_releases)" = "t" ] || fail "RLS is off for model_releases"
+    same_rows_as "$before" || fail "applying 005 changed rows"
+    ok "table, 2 triggers and RLS created, and no row changed"
+
+    expect_logged "model CREATE 500, model UPDATE 500, model DELETE 500" \
+        "$(release_insert 500);
+         UPDATE model_releases SET active = false WHERE release_id = 500;
+         DELETE FROM model_releases WHERE release_id = 500" \
+        "a release added, retired and removed"
+    expect_logged "model DELETE -" "TRUNCATE model_releases" "TRUNCATE"
+    ok "every release change is logged as a model change"
+
+    refused_by "$(release_insert 501 v501 "$HASH_A" "" 3)" model_releases_labels_check \
+        || fail "3 classes with 2 labels was accepted"
+    refused_by "$(release_insert 501 v501 "$HASH_A" "" 1)" model_releases_labels_check \
+        || fail "1 class with 2 labels was accepted"
+    refused_by "$(release_insert 501 v501 "$HASH_A" "" 2 '[{"class_index": 1, "species_id": 1, "scientific_name": "a"}, {"class_index": 0, "species_id": 2, "scientific_name": "b"}]')" \
+        model_releases_labels_check || fail "labels out of output order were accepted"
+    refused_by "$(release_insert 501 v501 "$HASH_A" "" 1 '[{"class_index": 0, "scientific_name": "a"}]')" \
+        model_releases_labels_check || fail "a label with no species_id was accepted"
+    refused_by "$(release_insert 501 v501 "$HASH_A" "" 1 '{"class_index": 0}')" \
+        model_releases_labels_check || fail "labels that are not an array were accepted"
+    refused_by "$(release_insert 501 v501 "$HASH_A" "" 0 '[]')" \
+        model_releases_labels_check || fail "a model with no classes was accepted"
+    refused_by "$(release_insert 501 v501 ABC)" model_releases_sha256_check \
+        || fail "a bad sha256 was accepted"
+    refused_by "$(release_insert 501 v501 "$HASH_A" "https://example.org/models/model.tflite")" \
+        model_releases_file_url_check || fail "a file not named by its hash was accepted"
+    refused_by "$(release_insert 501 "bad version")" model_releases_version_check \
+        || fail "a version with a space was accepted"
+    local twice; twice=$(pgq -d "$DB" -c "BEGIN" -c "SET LOCAL lc_messages TO 'C'" \
+        -c "$(release_insert 501 same)" -c "$(release_insert 502 same)" -c "ROLLBACK" 2>&1)
+    [[ "$twice" == *"model_releases_version_key"* ]] || fail "a repeated version was accepted: $twice"
+    ok "a wrong label count or order, a bad hash or file name, and a repeated version are refused"
+
+    denied anon "SELECT * FROM model_releases" || fail "anon can read model_releases"
+    denied authenticated "SELECT * FROM model_releases" || fail "authenticated can read model_releases"
+    ok "client roles cannot read releases"
+    same_rows_as "$before" || fail "the checks left rows behind"
+
+    apply "$MIG/005_model_releases.sql"
+    [ "$(sync_triggers)" = "8" ] || fail "re-applying 005 changed the trigger count"
+    ok "re-apply is a no-op"
+
+    step "005 - rollback"
+    apply "$MIG/005_model_releases.rollback.sql"
+    apply "$MIG/005_model_releases.rollback.sql"
+    [ -z "$(pgq -d "$DB" -c "SELECT to_regclass('public.model_releases');")" ] || fail "the rollback kept model_releases"
+    [ -z "$(pgq -d "$DB" -c "SELECT to_regprocedure('public.model_labels_valid(jsonb, integer)');")" ] \
+        || fail "the rollback kept model_labels_valid"
+    [ "$(sync_triggers)" = "6" ] || fail "the rollback touched the 004 triggers"
+    same_rows_as "$before" || fail "rows differ from the state before 005"
+    ok "rollback removes the table and function, keeps the 004 triggers and is a no-op on re-run"
+
+    apply "$MIG/005_model_releases.sql"
+    ok "re-applied"
+}
+
 assert_before_002() {
     for t in $TABLES_RLS_BEFORE_002; do
         [ "$(rls_on "$t")" = "f" ] || fail "RLS is on for $t before 002"

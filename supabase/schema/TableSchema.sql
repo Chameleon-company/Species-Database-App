@@ -269,3 +269,64 @@ CREATE OR REPLACE TRIGGER media_sync_change
 CREATE OR REPLACE TRIGGER media_sync_truncate
     AFTER TRUNCATE ON public.media
     FOR EACH STATEMENT EXECUTE FUNCTION public.record_sync_change('media', 'media_id');
+
+-- Model releases for offline identification (SDA-B21). Existing databases get
+-- this from supabase/schema/migrations/005_model_releases.sql. The `models`
+-- Storage bucket is not here: the local stack makes it from supabase/config.toml,
+-- and 005 makes it on a Supabase project.
+-- Checks the shape of every label. A CHECK constraint cannot hold a subquery,
+-- so the loop over the array lives here. The CASE keeps jsonb_array_length
+-- away from a value that is not an array, where it would raise an error
+-- instead of failing the check.
+CREATE OR REPLACE FUNCTION public.model_labels_valid(labels jsonb, num_classes integer)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+    SELECT CASE
+        WHEN jsonb_typeof(labels) IS DISTINCT FROM 'array' THEN false
+        WHEN jsonb_array_length(labels) <> num_classes THEN false
+        ELSE NOT EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(labels) WITH ORDINALITY AS l(label, position)
+            WHERE jsonb_typeof(l.label) IS DISTINCT FROM 'object'
+               OR l.label -> 'class_index' IS DISTINCT FROM to_jsonb(l.position - 1)
+               OR coalesce(l.label ->> 'species_id', '') !~ '^[0-9]+$'
+               OR jsonb_typeof(l.label -> 'scientific_name') IS DISTINCT FROM 'string'
+        )
+    END
+$$;
+
+-- 002 cannot cover functions created later. See README.md, "Applying 002".
+REVOKE EXECUTE ON FUNCTION public.model_labels_valid(jsonb, integer) FROM PUBLIC, anon, authenticated;
+
+CREATE TABLE IF NOT EXISTS public.model_releases (
+    release_id SERIAL PRIMARY KEY,
+    version TEXT NOT NULL UNIQUE,
+    file_url TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size_bytes BIGINT NOT NULL,
+    num_classes INT NOT NULL,
+    labels JSONB NOT NULL,
+    active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT model_releases_version_check CHECK (version ~ '^[0-9A-Za-z._-]{1,64}$'),
+    CONSTRAINT model_releases_sha256_check CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT model_releases_file_url_check
+        CHECK (file_url ~ '^https?://' AND file_url LIKE ('%/models/' || sha256 || '.tflite')),
+    CONSTRAINT model_releases_size_bytes_check CHECK (size_bytes > 0),
+    CONSTRAINT model_releases_labels_check
+        CHECK (num_classes > 0 AND public.model_labels_valid(labels, num_classes))
+);
+
+ALTER TABLE public.model_releases ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.model_releases FROM anon, authenticated;
+REVOKE ALL ON SEQUENCE public.model_releases_release_id_seq FROM anon, authenticated;
+
+CREATE OR REPLACE TRIGGER model_releases_sync_change
+    AFTER INSERT OR UPDATE OR DELETE ON public.model_releases
+    FOR EACH ROW EXECUTE FUNCTION public.record_sync_change('model', 'release_id');
+CREATE OR REPLACE TRIGGER model_releases_sync_truncate
+    AFTER TRUNCATE ON public.model_releases
+    FOR EACH STATEMENT EXECUTE FUNCTION public.record_sync_change('model', 'release_id');

@@ -221,6 +221,10 @@ Flask serves them too, and the admin and the field apps call Flask.
 
 For the same database, each answer is the same as the Flask answer, with these differences:
 
+- `/api/bundle` has a `model` key with the identification model phones should run, or `null` (SDA-B21).
+  `/api/species/changes` answers `force_bundle: true` with `reason: "model_changed"` after a model release.
+  Flask has neither.
+  [MODEL_RELEASES.md](MODEL_RELEASES.md) describes both.
 - `/api/bundle` and `/upload-media` return every row.
   Flask stops at the PostgREST row limit (`db.max_rows`) and sends no error.
   The local stack has a limit of 1000.
@@ -259,13 +263,14 @@ For the same database, each answer is the same as the Flask answer, with these d
 
 `/api/bundle` keeps the newest bundle in memory (SDA-B10), and Flask has no such cache.
 Each call costs one `max(version)` query on one of the 5 pool connections.
-Only a changelog version the API has not seen reads all three tables, in one transaction.
+Only a changelog version the API has not seen reads the three tables and the active model release, in one transaction.
 Requests that arrive together after a change share that one read.
 Every change to species or media raises the version in the same transaction (SDA-A12), so the next call after a change reads the rows again.
 The cache holds one bundle, so its memory stays at the size of one bundle.
 `/health` uses the same pool.
 
-The cache is correct only while the six sync triggers of migration 004 exist and are enabled, because they raise the version.
+The cache is correct only while the eight sync triggers exist and are enabled, because they raise the version.
+Six come from migration 004 (species and media) and two from migration 005 (model releases).
 So the Hono `/health` checks them, in one `pg_trigger` query that runs beside the `species_en` read, inside the same 3 seconds.
 When one is missing or disabled, `/health` answers `503` with `{"status": "unhealthy", "database": "connected", "sync_triggers": "missing"}`, and Render stops sending traffic to that instance.
 When the database does not answer, it is still `500` with `{"status": "unhealthy", "database": "disconnected"}`.
@@ -320,7 +325,7 @@ One side of such a pair can end with a deadlock error.
 The Hono API then answers `500` and stores nothing.
 The API writes no changelog rows.
 Without that trigger, a phone does not see a change that this API makes.
-The write routes do not check for it, but `/health` does: it answers `503` while one of the six triggers is missing or disabled.
+The write routes do not check for it, but `/health` does: it answers `503` while one of the eight triggers is missing or disabled.
 Send no traffic to these routes before the database has it.
 
 ### Storage for uploads

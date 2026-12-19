@@ -13,6 +13,7 @@ import {
   unique,
   inet,
   jsonb,
+  bigint,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -182,5 +183,35 @@ export const admin_session_audit = pgTable(
       foreignColumns: [users.user_id],
       name: "admin_session_audit_user_id_fkey",
     }).onDelete("cascade"),
+  ],
+);
+
+export const model_releases = pgTable(
+  "model_releases",
+  {
+    release_id: serial().primaryKey().notNull(),
+    version: text().notNull(),
+    file_url: text().notNull(),
+    sha256: text().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    size_bytes: bigint({ mode: "number" }).notNull(),
+    num_classes: integer().notNull(),
+    labels: jsonb().notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("model_releases_version_key").on(table.version),
+    check("model_releases_version_check", sql`version ~ '^[0-9A-Za-z._-]{1,64}$'::text`),
+    check("model_releases_sha256_check", sql`sha256 ~ '^[0-9a-f]{64}$'::text`),
+    check(
+      "model_releases_file_url_check",
+      sql`(file_url ~ '^https?://'::text) AND (file_url ~~ (('%/models/'::text || sha256) || '.tflite'::text))`,
+    ),
+    check("model_releases_size_bytes_check", sql`size_bytes > 0`),
+    check(
+      "model_releases_labels_check",
+      sql`(num_classes > 0) AND model_labels_valid(labels, num_classes)`,
+    ),
   ],
 );

@@ -2,8 +2,9 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { bundleEtag, createBundleCache, matchesEtag } from "../src/bundle-cache.ts";
 import type { Db } from "../src/db.ts";
-import { changelog, species_en } from "../src/db/schema.ts";
+import { changelog, model_releases, species_en } from "../src/db/schema.ts";
 import { createLocalDb } from "./local-db.ts";
+import { asBundleModel, release } from "./model-release.ts";
 
 const local = createLocalDb();
 afterAll(() => local.close());
@@ -125,6 +126,25 @@ describe("GET /api/bundle ETag", () => {
         expect.objectContaining({ scientific_name: "Cache test tree" }),
       );
       expect(reads()).toBe(2);
+    }));
+
+  // SDA-B21: without this, a phone that holds the bundle gets 304 and never sees a new model.
+  it("changes the ETag and sends the model when a release is published", () =>
+    withApp([4], async (app, tx) => {
+      // Start with no release, whatever the local stack holds. The delete is rolled back.
+      await tx.delete(model_releases);
+      const first = await request(app);
+      const oldTag = first.headers.get("ETag") ?? "";
+      expect(((await first.json()) as { model: unknown }).model).toBeNull();
+
+      const [species] = await tx.select({ id: species_en.species_id }).from(species_en).limit(1);
+      const row = release("etag-test", "e", [species?.id ?? 1, species?.id ?? 1]);
+      await tx.insert(model_releases).values(row);
+
+      const res = await request(app, oldTag);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("ETag")).not.toBe(oldTag);
+      expect(((await res.json()) as { model: unknown }).model).toEqual(asBundleModel(row));
     }));
 
   it("reads the tables once for requests that arrive together", () =>
