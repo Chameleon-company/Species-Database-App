@@ -101,7 +101,7 @@ const stopped = pending.some(({ name }) => {
 let problems = 0;
 for (const { id, name, provider } of pending) {
   // The user id and sign-in provider let the owner tick each admin off against the production
-  // list in docs/backend/ADMIN_LINKING.md ("The six production admins").
+  // list in docs/backend/ADMIN_LINKING.md ("The three production admins").
   const who = `${name} (user ${id}, ${provider})`;
   const entry = entries.get(name);
   if (!entry) {

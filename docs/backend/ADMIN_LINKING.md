@@ -12,21 +12,32 @@ which creates (or invites) the Supabase Auth user and stores its id in the same 
 Finish the linking **before the admin dashboard starts calling the Hono admin routes** (SDA-B07).
 Until then the dashboard uses the Flask routes, which are not affected.
 
-## The six production admins
+## The three production admins
 
-Production has six active admins (checked by Michael, December 2026). Only one of them has a
-Supabase Auth user today, so the other five must be invited or created, and all six must be linked,
-or the missing ones lose admin access when the dashboard moves.
+Six production rows have the admin role, and only three of them stay admins: users 7, 27 and 28
+(decided by Michael, December 2026). Change the other three first, then link these three. The script
+needs a line for every active admin, so it stops while 17, 25 or 26 is still one.
+
+### 1. Take the admin role from users 17, 25 and 26
+
+The owner of the project runs this. It takes effect at once on the current dashboard too, because
+the Flask routes check the role on every request.
+
+```sql
+update public.users set role = 'user', updated_at = current_timestamp where user_id in (25, 26);
+-- 17 is an old account nobody vouches for, so it is switched off. `set role = 'user'` also works.
+update public.users set is_active = false, updated_at = current_timestamp where user_id = 17;
+```
+
+### 2. Link users 7, 27 and 28
 
 | `user_id` | Signs in today with | Supabase Auth user today | How to link |
 | --- | --- | --- | --- |
 | 7 | password | yes, made with an email and a password | `auth_user_id` column: the id of that user (Authentication, Users) |
-| 17 | password | no | `email` column: the script invites them. Read "Check every address" first |
-| 25, 26 | password | no | **no address yet.** The script stops until each has one, or the row is deactivated |
 | 27, 28 | Google | no, the rows were added in the table editor | `email` column: the script invites them. See "Google admins" |
 
 Before building the file, the owner runs this read-only query on the project and checks that it
-returns the six rows above (a different list means the table changed, so follow the list):
+returns those three rows. If it shows any other row, find out who that is before linking.
 
 ```sql
 select user_id, name, auth_provider, auth_user_id is not null as linked
@@ -37,13 +48,13 @@ order by user_id;
 
 The script finds each admin by `name`, so the file needs the exact `name` from this query. The email
 addresses are sent privately and go only into the file, which stays outside the repository. The
-dry run prints the `user_id` and the provider next to each name, so you can tick off all six.
+dry run prints the `user_id` and the provider next to each name, so you can tick off all three.
 
 ### Check every address
 
 **The script stops if any active admin has no usable line.** It needs a well-formed email or a user
 id for each one. With one missing or invalid, `--apply` changes nothing and exits 1. An admin who
-should no longer have access is deactivated (`is_active = false`) by the owner, not left out.
+should no longer have access is deactivated or given another role by the owner, not left out.
 
 The script can check only the shape of an address. **Before inviting, confirm with each admin that
 they can read that mailbox and that the team or the person owns its domain.** An invite to an
