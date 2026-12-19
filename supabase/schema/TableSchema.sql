@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS public.users (
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    auth_provider TEXT NOT NULL DEFAULT 'local'
+    auth_provider TEXT NOT NULL DEFAULT 'local',
+    auth_user_id UUID UNIQUE -- the Supabase Auth user id (migration 005), null until the admin is linked
 );
 
 --species data (eng)

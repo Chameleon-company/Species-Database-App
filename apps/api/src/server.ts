@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { parseOrigins } from "./cors.ts";
 import { POOL_CLOSE_SECONDS, checksCertificate, createDb, isLocalHost } from "./db.ts";
+import { createAdminAuth } from "./require-admin.ts";
 import { createImageResolver } from "./resolve-image.ts";
 import { createStorage } from "./storage.ts";
 
@@ -49,9 +50,16 @@ if (!storage) {
     "File upload is off. SUPABASE_URL or SUPABASE_KEY is missing or not valid, or SUPABASE_PUBLIC_URL is not valid.",
   );
 }
+const auth = createAdminAuth(process.env.SUPABASE_URL);
+if (!auth) {
+  console.warn(
+    "Admin sign-in is off. SUPABASE_URL is missing or not valid, so every admin route answers 401.",
+  );
+}
 const app = createApp({
   db,
   storage,
+  auth,
   corsOrigins: parseOrigins(process.env.CORS_ORIGINS),
   resolveImage: createImageResolver(),
   privacyPage: readFileSync(new URL("privacy.html", import.meta.url), "utf8"),

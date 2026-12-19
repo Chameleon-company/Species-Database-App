@@ -62,5 +62,42 @@ INSERT INTO public.media (species_id, species_name, media_type, download_link, s
 INSERT INTO public.users (name, password_hash, role) VALUES
 ('admin', extensions.crypt('admin', extensions.gen_salt('bf')), 'admin');
 
+-- SDA-B05: the local admin can also sign in to Supabase Auth, which the Hono API checks. The email
+-- is admin@example.test and the password is admin, on this local database only. The fixed id
+-- links the Auth user to the admin row above through users.auth_user_id. Hosted projects are
+-- never seeded like this: their admins are invited and linked (docs/backend/ADMIN_LINKING.md).
+-- The block does nothing when the auth tables are missing, so the seed still loads without them.
+DO $$
+DECLARE
+  admin_id constant uuid := 'a0000000-0000-4000-8000-000000000001';
+BEGIN
+  IF to_regclass('auth.users') IS NULL OR to_regclass('auth.identities') IS NULL THEN
+    RETURN;
+  END IF;
+
+  -- GoTrue reads the empty-string token columns as text, so they must not be NULL.
+  INSERT INTO auth.users (
+    instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, recovery_token, email_change, email_change_token_new
+  ) VALUES (
+    '00000000-0000-0000-0000-000000000000', admin_id, 'authenticated', 'authenticated',
+    'admin@example.test', extensions.crypt('admin', extensions.gen_salt('bf')), now(),
+    '{"provider": "email", "providers": ["email"]}', '{"email_verified": true}', now(), now(),
+    '', '', '', ''
+  );
+
+  INSERT INTO auth.identities (
+    provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at
+  ) VALUES (
+    admin_id::text, admin_id,
+    jsonb_build_object('sub', admin_id::text, 'email', 'admin@example.test', 'email_verified', true),
+    'email', now(), now(), now()
+  );
+
+  UPDATE public.users SET auth_user_id = admin_id WHERE name = 'admin';
+END
+$$;
+
 SELECT setval(pg_get_serial_sequence('public.species_en', 'species_id'), max(species_id)) FROM public.species_en;
 SELECT setval(pg_get_serial_sequence('public.species_tet', 'species_id'), max(species_id)) FROM public.species_tet;

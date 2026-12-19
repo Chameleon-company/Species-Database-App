@@ -149,6 +149,10 @@ Open `http://localhost:5173` and sign in with these values:
 
 This account exists only in your local database.
 
+The new Hono API (`apps/api`) checks Supabase Auth sessions instead.
+Its local admin is the email `admin@example.test` with the password `admin`, which `supabase/seed.sql` creates and links to the `admin` row.
+The dashboard moves to that sign-in in SDA-B07, so until then it signs in with the name above.
+
 ### 7. Check That It Works
 
 Check container status:
@@ -397,6 +401,15 @@ Main authentication endpoints:
 - `POST /api/auth/admin-logout`
 - `POST /api/auth/admin-refresh`
 - `GET /api/admin/session-audit`
+
+### Hono API (SDA-B05)
+
+Admin routes in `apps/api` accept only a Supabase Auth session token, signed with ES256 by the project's key.
+The API looks the caller up in `public.users` by `auth_user_id` on every request, so the role and `is_active` always come from the database.
+It answers 401 for a missing or bad token, 403 for a user who is not an active admin, and 503 when the signing keys or the database cannot be reached.
+Every admin route answers 401 when `SUPABASE_URL` is not set.
+The design is in [`docs/backend/ADMIN_AUTH_DESIGN.md`](docs/backend/ADMIN_AUTH_DESIGN.md), and the one-time step that links the existing admins is in [`docs/backend/ADMIN_LINKING.md`](docs/backend/ADMIN_LINKING.md).
+The Flask routes above do not change.
 
 ## Backend API Reference
 

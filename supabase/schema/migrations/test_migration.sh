@@ -451,6 +451,65 @@ check_004() {
     ok "the second writer waits, then takes the next version"
 }
 
+auth_user_id_column() {
+    pgq -d "$DB" -c "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'auth_user_id';"
+}
+
+# The users rows without the new column, so a check can show that 005 changed none of them.
+users_without_link() {
+    pgq -d "$DB" -c "SELECT md5(string_agg(concat_ws('|', user_id, name, password_hash, role, is_active, created_at, updated_at, auth_provider), ';' ORDER BY user_id)) FROM public.users;"
+}
+
+auth_user_id_constraints() {
+    pgq -d "$DB" -c "SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.users'::regclass AND conname = 'users_auth_user_id_key' AND contype = 'u';"
+}
+
+check_005() {
+    [ "$(auth_user_id_column)" = "0" ] || fail "users.auth_user_id exists before 005"
+    local before; before=$(fingerprint)
+    local others_before; others_before=$(fingerprint users)
+    local users_before; users_before=$(users_without_link)
+
+    step "005 - apply"
+    apply "$MIG/005_add_users_auth_user_id.sql"
+    [ "$(auth_user_id_column)" = "1" ] || fail "005 did not add users.auth_user_id"
+    [ "$(pgq -d "$DB" -c "SELECT data_type || ',' || is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'auth_user_id';")" = "uuid,YES" ] \
+        || fail "users.auth_user_id is not a nullable uuid"
+    [ "$(auth_user_id_constraints)" = "1" ] || fail "users.auth_user_id has no unique constraint"
+    [ "$(pgq -d "$DB" -c "SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.users'::regclass AND contype = 'f';")" = "0" ] \
+        || fail "users has a foreign key, but the migration test has no auth schema to point it at"
+    [ "$(pgq -d "$DB" -c "SELECT count(*) FROM public.users WHERE auth_user_id IS NOT NULL;")" = "0" ] \
+        || fail "applying 005 linked a user"
+    [ "$(users_without_link)" = "$users_before" ] || fail "applying 005 changed a users row"
+    same_rows_as "$others_before" users || fail "applying 005 changed a row outside users"
+    ok "column added as a nullable unique uuid with no foreign key, and no row changed"
+
+    pgq -d "$DB" -c "BEGIN" \
+        -c "INSERT INTO public.users (name, role) VALUES ('link-a', 'admin'), ('link-b', 'admin')" \
+        -c "ROLLBACK" >/dev/null 2>&1 || fail "two unlinked users (both NULL) were refused"
+    if pgq -d "$DB" -c "BEGIN" \
+        -c "INSERT INTO public.users (name, role, auth_user_id) VALUES ('link-a', 'admin', '11111111-1111-1111-1111-111111111111'), ('link-b', 'admin', '11111111-1111-1111-1111-111111111111')" \
+        -c "ROLLBACK" >/dev/null 2>&1; then
+        fail "two users with one auth_user_id were accepted"
+    fi
+    ok "any number of unlinked users is allowed, and one Supabase user cannot link two admins"
+
+    apply "$MIG/005_add_users_auth_user_id.sql"
+    [ "$(auth_user_id_constraints)" = "1" ] || fail "re-applying 005 changed the constraint count"
+    ok "re-apply is a no-op"
+
+    step "005 - rollback"
+    apply "$MIG/005_add_users_auth_user_id.rollback.sql"
+    apply "$MIG/005_add_users_auth_user_id.rollback.sql"
+    [ "$(auth_user_id_column)" = "0" ] || fail "the rollback kept users.auth_user_id"
+    [ "$(auth_user_id_constraints)" = "0" ] || fail "the rollback kept the unique constraint"
+    same_rows_as "$before" || fail "rows differ from the state before 005"
+    ok "rollback removes the column, is a no-op on re-run and restores every row exactly"
+
+    apply "$MIG/005_add_users_auth_user_id.sql"
+    ok "re-applied"
+}
+
 assert_before_002() {
     for t in $TABLES_RLS_BEFORE_002; do
         [ "$(rls_on "$t")" = "f" ] || fail "RLS is on for $t before 002"

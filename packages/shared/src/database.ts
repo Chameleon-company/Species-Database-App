@@ -366,6 +366,7 @@ export type Database = {
       users: {
         Row: {
           auth_provider: string;
+          auth_user_id: string | null;
           created_at: string | null;
           is_active: boolean | null;
           name: string;
@@ -377,6 +378,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           auth_provider?: string;
+          auth_user_id?: string | null;
           created_at?: string | null;
           is_active?: boolean | null;
           name: string;
@@ -387,6 +389,7 @@ export type Database = {
         };
         Update: {
           auth_provider?: string;
+          auth_user_id?: string | null;
           created_at?: string | null;
           is_active?: boolean | null;
           name?: string;
