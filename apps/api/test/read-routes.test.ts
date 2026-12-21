@@ -2,9 +2,10 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createDb, type Db } from "../src/db.ts";
-import { changelog, media, species_en, species_tet } from "../src/db/schema.ts";
+import { changelog, media, model_releases, species_en, species_tet } from "../src/db/schema.ts";
 import { parseOrigins } from "../src/cors.ts";
 import { LOCAL_DATABASE_URL, createLocalDb } from "./local-db.ts";
+import { asBundleModel, release } from "./model-release.ts";
 
 const local = createLocalDb();
 afterAll(() => local.close());
@@ -20,6 +21,7 @@ type Body = {
   species_en: { species_id: number }[];
   species_tet: { species_id: number }[];
   media: { media_id: number }[];
+  model: unknown;
   deleted_species_ids: number[];
 };
 type Get = <T = Body>(path: string) => Promise<{ status: number; body: T }>;
@@ -77,14 +79,25 @@ describe("GET /api/bundle", () => {
       async (get, tx) => {
         const { status, body } = await get("/api/bundle");
         expect(status).toBe(200);
-        expect(Object.keys(body).sort()).toEqual(["media", "species_en", "species_tet", "version"]);
+        expect(Object.keys(body).sort()).toEqual([
+          "media",
+          "model",
+          "species_en",
+          "species_tet",
+          "version",
+        ]);
         expect(body.version).toBe(9);
         expect(body.species_en).toEqual(await tx.select().from(species_en));
         expect(body.species_en).toContainEqual(expect.objectContaining(UNICODE));
         expect(body.species_tet).toEqual(await tx.select().from(species_tet));
         expect(body.media).toEqual(await tx.select().from(media));
+        expect(body.model).toBeNull();
       },
-      (tx) => tx.insert(species_en).values(UNICODE),
+      async (tx) => {
+        // A release published on the local stack must not change what this test sees.
+        await tx.delete(model_releases);
+        await tx.insert(species_en).values(UNICODE);
+      },
     ));
 
   it("returns version 1 for an empty changelog", () =>
@@ -108,6 +121,80 @@ describe("GET /api/bundle", () => {
     ));
 });
 
+// SDA-B21: the bundle carries the model that phones should run.
+describe("GET /api/bundle model", () => {
+  /** The ids of the first two species, which the test labels point at. */
+  async function twoSpecies(tx: Db): Promise<[number, number]> {
+    const rows = await tx
+      .select({ id: species_en.species_id })
+      .from(species_en)
+      .orderBy(species_en.species_id)
+      .limit(2);
+    const [first, second] = rows.map((row) => row.id);
+    if (first === undefined || second === undefined) {
+      throw new Error("The local database needs two species. Run `pnpm supabase db reset`.");
+    }
+    return [first, second];
+  }
+
+  it("is null when no release exists", () =>
+    withChangelog(
+      [],
+      async (get) => expect((await get("/api/bundle")).body.model).toBeNull(),
+      (tx) => tx.delete(model_releases),
+    ));
+
+  it("is the newest active release, with labels in output order", async () => {
+    let newest: typeof model_releases.$inferInsert | undefined;
+    await withChangelog(
+      [],
+      async (get) => {
+        const { status, body } = await get("/api/bundle");
+        expect(status).toBe(200);
+        expect(newest).toBeDefined();
+        expect(body.model).toEqual(newest && asBundleModel(newest));
+      },
+      async (tx) => {
+        await tx.delete(model_releases);
+        const ids = await twoSpecies(tx);
+        newest = release("2026.12.2", "b", ids);
+        await tx.insert(model_releases).values(release("2026.12.1", "a", ids));
+        await tx.insert(model_releases).values(newest);
+      },
+    );
+  });
+
+  it("falls back to the release before when the newest one is retired", async () => {
+    let older: typeof model_releases.$inferInsert | undefined;
+    await withChangelog(
+      [],
+      async (get) => {
+        expect(older).toBeDefined();
+        expect((await get("/api/bundle")).body.model).toEqual(older && asBundleModel(older));
+      },
+      async (tx) => {
+        await tx.delete(model_releases);
+        const ids = await twoSpecies(tx);
+        older = release("2026.12.1", "a", ids);
+        await tx.insert(model_releases).values(older);
+        await tx.insert(model_releases).values(release("2026.12.2", "b", ids, { active: false }));
+      },
+    );
+  });
+
+  it("is null when every release is retired", () =>
+    withChangelog(
+      [],
+      async (get) => expect((await get("/api/bundle")).body.model).toBeNull(),
+      async (tx) => {
+        await tx.delete(model_releases);
+        await tx
+          .insert(model_releases)
+          .values(release("2026.12.1", "a", await twoSpecies(tx), { active: false }));
+      },
+    ));
+});
+
 describe("GET /api/species/changes", () => {
   it.each<[string, Entry[], number, object]>([
     ["nothing newer", [{ version: 5 }], 5, { up_to_date: true, latest_version: 5, row_count: 0 }],
@@ -117,6 +204,18 @@ describe("GET /api/species/changes", () => {
       [{ version: 2 }, { version: 3, entity_id: null, entity_type: "media" }],
       1,
       { up_to_date: false, force_bundle: true, latest_version: 3, reason: "media_changed" },
+    ],
+    [
+      "a model row",
+      [{ version: 2 }, { version: 3, entity_id: 1, entity_type: "model", operation: "CREATE" }],
+      1,
+      { up_to_date: false, force_bundle: true, latest_version: 3, reason: "model_changed" },
+    ],
+    [
+      "only a model row",
+      [{ version: 4, entity_id: 2, entity_type: "model", operation: "UPDATE" }],
+      3,
+      { up_to_date: false, force_bundle: true, latest_version: 4, reason: "model_changed" },
     ],
     [
       "a bulk row",
@@ -457,7 +556,7 @@ describe("GET /health", () => {
     await expect(run).rejects.toBe(undo);
   }
 
-  it("answers 200 when all six sync triggers work", async () => {
+  it("answers 200 when all eight sync triggers work", async () => {
     await afterChange("select 1", async (app) => {
       const res = await app.request("/health");
       expect(res.status).toBe(200);
@@ -470,6 +569,11 @@ describe("GET /health", () => {
       "a dropped trigger",
       "drop trigger species_en_sync_change on public.species_en",
       "species_en_sync_change",
+    ],
+    [
+      "a dropped model trigger",
+      "drop trigger model_releases_sync_change on public.model_releases",
+      "model_releases_sync_change",
     ],
     [
       "a disabled trigger",
@@ -673,7 +777,8 @@ describe.runIf(process.env.GITHUB_ACTIONS)("a write during a read", () => {
 
   beforeAll(async () => {
     await run(`create schema ${schema}`);
-    for (const table of ["species_en", "species_tet", "media", "changelog"]) {
+    // Every table that `readBundle` reads, including the model releases of SDA-B21.
+    for (const table of ["species_en", "species_tet", "media", "changelog", "model_releases"]) {
       await run(`create table ${schema}.${table} (like public.${table} including defaults)`);
     }
   });
@@ -683,7 +788,7 @@ describe.runIf(process.env.GITHUB_ACTIONS)("a write during a read", () => {
   });
   beforeEach(async () => {
     await run(
-      `truncate ${schema}.species_en, ${schema}.species_tet, ${schema}.media, ${schema}.changelog`,
+      `truncate ${schema}.species_en, ${schema}.species_tet, ${schema}.media, ${schema}.changelog, ${schema}.model_releases`,
     );
     await copy.db
       .insert(changelog)
@@ -729,7 +834,12 @@ describe.runIf(process.env.GITHUB_ACTIONS)("a write during a read", () => {
         .values({ media_id: 1, species_id: 1, species_name: "x", download_link: "x" });
       await tx.insert(changelog).values({ version: 6, entity_type: "media", operation: "CREATE" });
     });
-    expect(body).toMatchObject({ version: 5, species_en: [{ species_id: 1 }], media: [] });
+    expect(body).toMatchObject({
+      version: 5,
+      species_en: [{ species_id: 1 }],
+      media: [],
+      model: null,
+    });
     const next = await (await app.request("/api/bundle")).json();
     expect(next).toMatchObject({ version: 6, media: [{ media_id: 1 }] });
   });

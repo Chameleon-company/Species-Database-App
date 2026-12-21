@@ -214,6 +214,43 @@ export type Database = {
           },
         ];
       };
+      model_releases: {
+        Row: {
+          active: boolean;
+          created_at: string;
+          file_url: string;
+          labels: NonNullable<Json>;
+          num_classes: number;
+          release_id: number;
+          sha256: string;
+          size_bytes: number;
+          version: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          active?: boolean;
+          created_at?: string;
+          file_url: string;
+          labels: NonNullable<Json>;
+          num_classes: number;
+          release_id?: number;
+          sha256: string;
+          size_bytes: number;
+          version: string;
+        };
+        Update: {
+          active?: boolean;
+          created_at?: string;
+          file_url?: string;
+          labels?: NonNullable<Json>;
+          num_classes?: number;
+          release_id?: number;
+          sha256?: string;
+          size_bytes?: number;
+          version?: string;
+        };
+        Relationships: [];
+      };
       species_en: {
         Row: {
           common_name: string;
@@ -402,7 +439,7 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      model_labels_valid: { Args: { labels: Json; num_classes: number }; Returns: boolean };
     };
     Enums: {
       [_ in never]: never;

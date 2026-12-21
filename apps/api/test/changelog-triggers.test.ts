@@ -1,8 +1,9 @@
 // SDA-A12: an edit made straight in the database, not through any API, must reach phones.
 import { and, desc, eq, gt, max } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { changelog, media, species_en } from "../src/db/schema.ts";
+import { changelog, media, model_releases, species_en } from "../src/db/schema.ts";
 import { createLocalDb } from "./local-db.ts";
+import { release } from "./model-release.ts";
 
 const local = createLocalDb();
 afterAll(() => local.close());
@@ -118,4 +119,62 @@ describe("changelog triggers", () => {
 
     expect(await rows(local.db)).toHaveLength(before.length);
   });
+});
+
+// SDA-B21: a model release reaches phones the same way, through the changelog version.
+describe("model releases", () => {
+  const ids = (id: number): [number, number] => [id, id];
+
+  it("raises the bundle version when a release is added and when it is retired", () =>
+    rolledBack(async (tx) => {
+      const id = await firstSpeciesId(tx);
+      const before = await bundleVersion(tx);
+
+      const [added] = await tx
+        .insert(model_releases)
+        .values(release("trigger-test", "c", ids(id)))
+        .returning({ id: model_releases.release_id });
+      await tx
+        .update(model_releases)
+        .set({ active: false })
+        .where(eq(model_releases.release_id, added?.id ?? 0));
+
+      expect(await changesAfter(tx, before)).toEqual([
+        { version: before + 2, entity_type: "model", entity_id: added?.id, operation: "UPDATE" },
+        { version: before + 1, entity_type: "model", entity_id: added?.id, operation: "CREATE" },
+      ]);
+    }));
+
+  it.each<[string, Partial<typeof model_releases.$inferInsert>, string]>([
+    ["more classes than labels", { num_classes: 3 }, "model_releases_labels_check"],
+    ["fewer classes than labels", { num_classes: 1 }, "model_releases_labels_check"],
+    [
+      "labels out of output order",
+      {
+        labels: [
+          { class_index: 1, species_id: 1, scientific_name: "a" },
+          { class_index: 0, species_id: 1, scientific_name: "b" },
+        ],
+      },
+      "model_releases_labels_check",
+    ],
+    [
+      "a file not named by its hash",
+      { file_url: "https://example.org/models/latest.tflite" },
+      "model_releases_file_url_check",
+    ],
+  ])("refuses %s and logs nothing", (_, overrides, constraint) =>
+    rolledBack(async (tx) => {
+      const id = await firstSpeciesId(tx);
+      const before = await bundleVersion(tx);
+      // A nested transaction is a savepoint, so the failed insert leaves `tx` usable.
+      const insert = tx.transaction((inner) =>
+        inner.insert(model_releases).values(release("refused", "d", ids(id), overrides)),
+      );
+      await expect(insert).rejects.toMatchObject({
+        cause: { code: "23514", constraint_name: constraint },
+      });
+      expect(await changesAfter(tx, before)).toEqual([]);
+    }),
+  );
 });

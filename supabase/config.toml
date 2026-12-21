@@ -19,6 +19,13 @@ public = true
 [storage.buckets.species_videos]
 public = true
 
+# SDA-B21: identification models, named models/<sha256>.tflite. Migration 005
+# makes the same bucket on a Supabase project.
+[storage.buckets.models]
+public = true
+file_size_limit = "50MiB"
+allowed_mime_types = ["application/octet-stream"]
+
 [storage.vector]
 enabled = false
 
