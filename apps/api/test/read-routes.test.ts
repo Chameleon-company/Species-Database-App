@@ -777,7 +777,8 @@ describe.runIf(process.env.GITHUB_ACTIONS)("a write during a read", () => {
 
   beforeAll(async () => {
     await run(`create schema ${schema}`);
-    for (const table of ["species_en", "species_tet", "media", "changelog"]) {
+    // Every table that `readBundle` reads, including the model releases of SDA-B21.
+    for (const table of ["species_en", "species_tet", "media", "changelog", "model_releases"]) {
       await run(`create table ${schema}.${table} (like public.${table} including defaults)`);
     }
   });
@@ -787,7 +788,7 @@ describe.runIf(process.env.GITHUB_ACTIONS)("a write during a read", () => {
   });
   beforeEach(async () => {
     await run(
-      `truncate ${schema}.species_en, ${schema}.species_tet, ${schema}.media, ${schema}.changelog`,
+      `truncate ${schema}.species_en, ${schema}.species_tet, ${schema}.media, ${schema}.changelog, ${schema}.model_releases`,
     );
     await copy.db
       .insert(changelog)
@@ -833,7 +834,12 @@ describe.runIf(process.env.GITHUB_ACTIONS)("a write during a read", () => {
         .values({ media_id: 1, species_id: 1, species_name: "x", download_link: "x" });
       await tx.insert(changelog).values({ version: 6, entity_type: "media", operation: "CREATE" });
     });
-    expect(body).toMatchObject({ version: 5, species_en: [{ species_id: 1 }], media: [] });
+    expect(body).toMatchObject({
+      version: 5,
+      species_en: [{ species_id: 1 }],
+      media: [],
+      model: null,
+    });
     const next = await (await app.request("/api/bundle")).json();
     expect(next).toMatchObject({ version: 6, media: [{ media_id: 1 }] });
   });
